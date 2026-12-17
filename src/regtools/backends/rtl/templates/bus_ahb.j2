@@ -1,0 +1,40 @@
+    wire        rd_valid;
+    wire        wr_valid;
+
+    reg         reg_rd;
+    reg         reg_cs;
+    reg  [AW:0] reg_addr;
+    reg   [3:0] reg_wr;
+
+    // AHB-Lite: active transfer when HTRANS[1] (NONSEQ/SEQ). IDLE/BUSY ignored.
+    // Address phase samples HADDR/HWRITE/HSIZE/HTRANS; data phase uses registered
+    // reg_* with HWDATA/HRDATA (one-cycle pipeline, HREADYOUT always ready).
+    assign wr_valid = hsel && hreadyin && htrans[1] && hwrite;
+    assign rd_valid = hsel && hreadyin && htrans[1] && ~hwrite;
+
+    assign hreadyout = 1'b1;
+    assign hresp = 2'b00; // OKAY (AHB-Lite regfile does not drive ERROR)
+
+    // Byte lanes from HSIZE + HADDR (byte / halfword / word).
+    always @(posedge hclk or negedge hrstn) begin
+        if (!hrstn) begin
+            reg_wr <= 4'b0;
+            reg_rd <= 1'b0;
+            reg_cs <= 1'b0;
+        end
+        else begin
+            reg_wr[0] <= wr_valid && ((hsize==2) || (hsize==1&&haddr[1]==0) || (hsize==0&&haddr[1:0]==0));
+            reg_wr[1] <= wr_valid && ((hsize==2) || (hsize==1&&haddr[1]==0) || (hsize==0&&haddr[1:0]==1));
+            reg_wr[2] <= wr_valid && ((hsize==2) || (hsize==1&&haddr[1]==1) || (hsize==0&&haddr[1:0]==2));
+            reg_wr[3] <= wr_valid && ((hsize==2) || (hsize==1&&haddr[1]==1) || (hsize==0&&haddr[1:0]==3));
+            reg_rd <= rd_valid;
+            reg_cs <= hsel & hreadyin & htrans[1];
+        end
+    end
+
+    always @(posedge hclk or negedge hrstn) begin
+        if (!hrstn)
+            reg_addr <= {(AW+1){1'b0}};
+        else if (hsel && hreadyin && htrans[1])
+            reg_addr <= haddr;
+    end

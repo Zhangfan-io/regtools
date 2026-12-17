@@ -1,0 +1,137 @@
+{
+  "name": "access_kinds_accesstype",
+  "bus": "apb",
+  "data_width": 32,
+  "addr_width": 12,
+  "registers": [
+    {
+      "name": "CTRL",
+      "base_addr": 65536,
+      "offset": 0,
+      "title": "Storage and write-only",
+      "description": null,
+      "fields": [
+        {
+          "name": "WO",
+          "msb": 17,
+          "lsb": 16,
+          "width": 2,
+          "sw_access": "W",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "Write-only field",
+          "description": null,
+          "source_row": 2
+        },
+        {
+          "name": "EN",
+          "msb": 0,
+          "lsb": 0,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "Enable",
+          "description": null,
+          "source_row": 3
+        }
+      ]
+    },
+    {
+      "name": "IRQ",
+      "base_addr": 65536,
+      "offset": 4,
+      "title": "W1C and sticky W1C",
+      "description": null,
+      "fields": [
+        {
+          "name": "STICKY",
+          "msb": 8,
+          "lsb": 8,
+          "width": 1,
+          "sw_access": "W1C",
+          "hw_access": "WR",
+          "reset": "0",
+          "function": "Sticky status (HW set / SW W1C)",
+          "description": null,
+          "source_row": 4
+        },
+        {
+          "name": "FLAG",
+          "msb": 0,
+          "lsb": 0,
+          "width": 1,
+          "sw_access": "W1C",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "Software W1C flag",
+          "description": null,
+          "source_row": 5
+        }
+      ]
+    },
+    {
+      "name": "PULSE",
+      "base_addr": 65536,
+      "offset": 8,
+      "title": "Pulse",
+      "description": null,
+      "fields": [
+        {
+          "name": "GO",
+          "msb": 0,
+          "lsb": 0,
+          "width": 1,
+          "sw_access": "W_PULSE",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "One-cycle pulse",
+          "description": null,
+          "source_row": 6
+        }
+      ]
+    },
+    {
+      "name": "STATUS",
+      "base_addr": 65536,
+      "offset": 12,
+      "title": "External status",
+      "description": null,
+      "fields": [
+        {
+          "name": "BUSY",
+          "msb": 0,
+          "lsb": 0,
+          "width": 1,
+          "sw_access": "R",
+          "hw_access": "WR",
+          "reset": "0",
+          "function": "Busy",
+          "description": null,
+          "source_row": 7
+        }
+      ]
+    },
+    {
+      "name": "WT",
+      "base_addr": 65536,
+      "offset": 16,
+      "title": "Write-through",
+      "description": null,
+      "fields": [
+        {
+          "name": "DATA",
+          "msb": 7,
+          "lsb": 0,
+          "width": 8,
+          "sw_access": "WR",
+          "hw_access": "WR",
+          "reset": "0",
+          "function": "Write-through data",
+          "description": null,
+          "source_row": 8
+        }
+      ]
+    }
+  ]
+}

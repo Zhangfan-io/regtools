@@ -1,0 +1,68 @@
+{% for s in selects %}
+{% if not s.as_port %}
+    wire {{ s.name }};
+{% endif %}
+    assign {{ "%-*s"|format(sel_name_width, s.name) }} = reg_cs && (reg_addr == {{ s.addr_lit }});
+{% if s.wen_port %}
+    assign {{ "%-*s"|format(sel_name_width, s.wen_name) }} = {{ s.name }} && (|reg_wr);
+{% endif %}
+{% endfor %}
+
+{% for block in storage_blocks %}
+    always @(posedge {{ clk }} or negedge {{ rstn }}) begin
+        if (!{{ rstn }}) begin
+{% for f in block.fields %}
+            {{ f.signal }} <= {{ f.width }}'h{{ f.reset }};
+{% endfor %}
+        end
+        else begin
+{% for f in block.fields if f.mode == "pulse" %}
+            {{ f.signal }} <= {{ f.width }}'h0;
+{% endfor %}
+            if ({{ block.sel }}) begin
+{% for f in block.fields %}
+{% for lane in f.lanes %}
+                if (reg_wr[{{ lane.wr_idx }}]) begin
+{% if lane.mode == "w1c" %}
+                    {{ lane.lhs }} <= {{ lane.lhs }} & ~{{ lane.rhs }};
+{% else %}
+                    {{ lane.lhs }} <= {{ lane.rhs }};
+{% endif %}
+                end
+{% endfor %}
+{% endfor %}
+            end
+        end
+    end
+
+{% endfor %}
+{% for st in sticky_fields %}
+    // Sticky W1C: HW {{ st.signal }}_set has priority over SW clear (same cycle).
+    wire {% if st.width > 1 %}[{{ st.width - 1 }}:0] {% endif %}{{ st.signal }}_clr = {{ st.clear_expr }};
+    always @(posedge {{ clk }} or negedge {{ rstn }}) begin
+        if (!{{ rstn }}) begin
+            {{ st.signal }} <= {{ st.width }}'h{{ st.reset }};
+        end
+        else begin
+            {{ st.signal }} <= ({{ st.signal }} & ~{{ st.signal }}_clr) | {{ st.signal }}_set;
+        end
+    end
+
+{% endfor %}
+{% for wt in write_throughs %}
+{% if wt.width == 1 %}
+    assign {{ wt.signal }}_wrdata = {{ wt.wen }} ? {{ wdata }}[{{ wt.lsb }}] : 1'b0;
+
+{% else %}
+    assign {{ wt.signal }}_wrdata = {{ wt.wen }} ? {{ wdata }}[{{ wt.msb }}:{{ wt.lsb }}] : {{ wt.width }}'b0;
+
+{% endif %}
+{% endfor %}
+{% for c in reserved_comments %}
+    // reserved: {{ c }}
+{% endfor %}
+{% for c in ro_comments %}
+    // {{ c }}
+{% endfor %}
+
+{{ read_mux }}

@@ -1,0 +1,149 @@
+{
+  "name": "gtzc_seccfgr",
+  "bus": "apb",
+  "data_width": 32,
+  "addr_width": 12,
+  "registers": [
+    {
+      "name": "SECCFGR",
+      "base_addr": 1073872896,
+      "offset": 0,
+      "title": "Security configuration",
+      "description": "Peripheral security access mode bits.",
+      "fields": [
+        {
+          "name": "CDC2SEC",
+          "msb": 12,
+          "lsb": 12,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "CDC2安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "CDC1SEC",
+          "msb": 11,
+          "lsb": 11,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "CDC1安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "ADC24_2SEC",
+          "msb": 10,
+          "lsb": 10,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "ADC24_2安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "ADC24_1SEC",
+          "msb": 9,
+          "lsb": 9,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "ADC24_1安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "ADC12_2SEC",
+          "msb": 8,
+          "lsb": 8,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "ADC12_2安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "ADC12_1SEC",
+          "msb": 7,
+          "lsb": 7,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "ADC12_1安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "ADC8SEC",
+          "msb": 6,
+          "lsb": 6,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "ADC8安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "CRC2SEC",
+          "msb": 5,
+          "lsb": 5,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "CRC2安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "CRC1SEC",
+          "msb": 4,
+          "lsb": 4,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "CRC1安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "GTZCSEC",
+          "msb": 3,
+          "lsb": 3,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "GTZC安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "EXTISEC",
+          "msb": 2,
+          "lsb": 2,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "EXTI安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        },
+        {
+          "name": "RTSEC",
+          "msb": 0,
+          "lsb": 0,
+          "width": 1,
+          "sw_access": "WR",
+          "hw_access": "R",
+          "reset": "0",
+          "function": "RTC安全访问模式",
+          "description": "0：secure\n1：nonsecure"
+        }
+      ]
+    }
+  ]
+}

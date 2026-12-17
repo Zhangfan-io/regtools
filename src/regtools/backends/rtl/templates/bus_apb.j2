@@ -1,0 +1,18 @@
+    wire        rd_valid;
+    wire        wr_valid;
+
+    wire        reg_rd;
+    wire        reg_cs;
+    wire [AW:0] reg_addr;
+    wire  [3:0] reg_wr;
+
+    assign wr_valid = penable && psel && pwrite;
+    assign rd_valid = psel && ~pwrite;
+
+    assign pready  = 1'b1;
+    assign pslverr = 1'b0;
+
+    assign reg_cs   = psel;
+    assign reg_addr = psel ? paddr : {(AW+1){1'b0}};
+    assign reg_rd   = rd_valid;
+    assign reg_wr   = {4{wr_valid}} & pstrb;
