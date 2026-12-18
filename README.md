@@ -9,7 +9,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-0F172A.svg)](https://www.python.org/)
 [![Release](https://img.shields.io/badge/release-v1.0.0-0D9488.svg)](https://github.com/Zhangfan-io/regtools/releases/tag/v1.0.0)
 
-芯片寄存器代码生成器：一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite RTL、C 头文件、Verilog `.vh` 宏头与 Word 寄存器手册。
+芯片寄存器代码生成器：面向 **MCU / SoC / IP** 设计，一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite RTL、C 头文件、Verilog `.vh` 宏头与 Word 寄存器手册。
 
 </div>
 
@@ -19,7 +19,7 @@
 
 - **Single source of truth**：Excel 寄存器表是唯一输入，RTL、C 头、`.vh` 宏与 Word 手册来自同一份规范化 IR，不再手工同步多份文件。
 - **生成前先校验**：位域重叠、越界、Verilog 关键字、地址格式等问题在生成前报错，并定位到 Excel 源行。
-- **双总线、开箱即用**：默认同时生成 APB 与 AHB-Lite 两套寄存器文件，7 种 `AccessType` 语义统一覆盖配置、只写、W1C、脉冲、sticky、外部状态与写透传。
+- **双总线、开箱即用**：默认同时生成 APB 与 AHB-Lite 两套寄存器文件，适用于 MCU / SoC 外设与 IP 寄存器块；7 种 `AccessType` 语义统一覆盖配置、只写、W1C、脉冲、sticky、外部状态与写透传。
 - **可直接交付**：中文 Word 手册包含位域缩略图、字段明细表与寄存器一览；C 头文件提供掩码、位偏移与 `Get / Set / Clr` 辅助函数。
 - **标准署名与可复现**：每个生成物都带项目版本、仓库地址、`Copyright (c) 2026 zhangfan` 与 `SPDX-License-Identifier: MIT`；`check` 命令与 golden 快照保证同输入同输出。
 
