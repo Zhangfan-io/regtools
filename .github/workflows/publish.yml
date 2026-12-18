@@ -1,9 +1,20 @@
 name: publish
 
+# First-time setup (maintainer, one time):
+#   1. Sign in at https://pypi.org (create an account if needed)
+#   2. Publishing -> Add a new pending publisher
+#      PyPI Project Name : chip-regtools
+#      Owner             : Zhangfan-io
+#      Repository name   : regtools
+#      Workflow name     : publish.yml
+#   3. Run this workflow manually (Actions -> publish -> Run workflow)
+#
+# After the first publish succeeds, you may uncomment the release trigger below
+# so every GitHub Release is published to PyPI automatically.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+  # release:
+  #   types: [published]
 
 permissions:
   contents: read
