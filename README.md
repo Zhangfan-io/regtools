@@ -1,5 +1,6 @@
 # regtools · 芯片寄存器代码生成器（Chip Register Compiler）
 
+[![CI](https://github.com/Zhangfan-io/chip-regtools/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhangfan-io/chip-regtools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Author](https://img.shields.io/badge/Author-zhangfan-0f766e.svg)](https://github.com/Zhangfan-io)
