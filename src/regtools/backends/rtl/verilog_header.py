@@ -38,7 +38,7 @@ Macros (``{n}`` = module name lower):
 
 from __future__ import annotations
 
-from regtools.branding import AUTHOR, GENERATED_BY, REPO_URL
+from regtools.branding import BANNER_LINE, DO_NOT_EDIT, LEGAL_LINE
 from regtools.backends.rtl.emitter import LogicPort, build_logic_ports
 from regtools.models import Module
 
@@ -117,8 +117,9 @@ def generate_verilog_header(module: Module) -> str:
     tieoff_body = [f"assign {p.name} = {_zero_lit(p)};" for p in to_rf]
 
     lines: list[str] = [
-        f"// {GENERATED_BY}",
-        f"// Project: {REPO_URL}  |  Author: {AUTHOR}",
+        f"// {BANNER_LINE}",
+        f"// {LEGAL_LINE}",
+        f"// {DO_NOT_EDIT}",
         f"// Module: {module.name}  bus: {module.bus.value}",
         f"// Logic ports: {n_out} RF->fabric (config), {n_in} fabric->RF (status/set).",
         "//",

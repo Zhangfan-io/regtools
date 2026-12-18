@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from regtools.branding import GENERATED_BY, PROJECT_LINE
+from regtools.branding import BANNER_LINE, DO_NOT_EDIT, LEGAL_LINE
 from regtools.models import AccessType, Field, Module
 
 
@@ -85,8 +85,9 @@ def generate_c_header(module: Module) -> str:
     block_base = _infer_block_base(module) if single_base else 0
 
     lines: list[str] = [
-        f"/* {GENERATED_BY} */",
-        f"/* {PROJECT_LINE} */",
+        f"/* {BANNER_LINE} */",
+        f"/* {LEGAL_LINE} */",
+        f"/* {DO_NOT_EDIT} */",
         f"/* Module: {module.name}  bus: {module.bus.value} */",
     ]
     if module.bus.value == "ahb":

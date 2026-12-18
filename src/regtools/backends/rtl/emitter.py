@@ -8,7 +8,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from regtools.bits import reserved_ranges
-from regtools.branding import AUTHOR, REPO_URL
+from regtools.branding import BANNER_LINE, DO_NOT_EDIT, LEGAL_LINE
 from regtools.models import BusType, Field, Module, Register
 
 _TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
@@ -621,8 +621,9 @@ def generate_verilog(module: Module) -> str:
     bus_ports = _bus_ports(is_apb)
     ctx = {
         "description": module.name,
-        "author": AUTHOR,
-        "repo_url": REPO_URL,
+        "banner_line": BANNER_LINE,
+        "legal_line": LEGAL_LINE,
+        "do_not_edit": DO_NOT_EDIT,
         "module_name": verilog_module_name(module),
         "bus": bus.value,
         "is_apb": is_apb,

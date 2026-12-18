@@ -114,5 +114,5 @@
 
   <!-- Footer -->
   <text x="56" y="588" font-size="13" fill="#64748b">regtools v1.0 · Excel / IR → Verilog / C / .vh / Word</text>
-  <text x="1144" y="588" text-anchor="end" font-size="13" font-weight="600" fill="#0f766e">github.com/Zhangfan-io/chip-regtools</text>
+  <text x="1144" y="588" text-anchor="end" font-size="13" font-weight="600" fill="#0f766e">github.com/Zhangfan-io/regtools</text>
 </svg>
