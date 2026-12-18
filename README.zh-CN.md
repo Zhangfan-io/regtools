@@ -2,69 +2,67 @@
 
 # regtools
 
-**Chip register compiler** — Excel / IR JSON → Verilog RTL, C header, Verilog `.vh` and Word handbook
+**Excel 转 Verilog 寄存器代码生成器** — APB / AHB-Lite RTL、C 头文件、Verilog `.vh` 宏与 Word 寄存器手册
 
-[English](README.md) | **简体中文**
+[English](README.md) | [**简体中文**](README.zh-CN.md)
 
 [![CI](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](https://github.com/Zhangfan-io/regtools/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-0F172A.svg)](https://www.python.org/)
 [![Release](https://img.shields.io/badge/release-v1.0.0-0D9488.svg)](https://github.com/Zhangfan-io/regtools/releases/tag/v1.0.0)
 
-芯片寄存器代码生成器：面向 **MCU / SoC / IP** 设计，一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite RTL、C 头文件、Verilog `.vh` 宏头与 Word 寄存器手册。
+面向 **MCU / SoC / IP** 设计的芯片寄存器代码生成器：一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog `.vh` 端口宏与 Word 寄存器手册。
 
 </div>
 
 ---
 
-## 为什么用 regtools
-
-- **Single source of truth**：Excel 寄存器表是唯一输入，RTL、C 头、`.vh` 宏与 Word 手册来自同一份规范化 IR，不再手工同步多份文件。
-- **生成前先校验**：位域重叠、越界、Verilog 关键字、地址格式等问题在生成前报错，并定位到 Excel 源行。
-- **双总线、开箱即用**：默认同时生成 APB 与 AHB-Lite 两套寄存器文件，适用于 MCU / SoC 外设与 IP 寄存器块；7 种 `AccessType` 语义统一覆盖配置、只写、W1C、脉冲、sticky、外部状态与写透传。
-- **可直接交付**：中文 Word 手册包含位域缩略图、字段明细表与寄存器一览；C 头文件提供掩码、位偏移与 `Get / Set / Clr` 辅助函数。
-- **标准署名与可复现**：每个生成物都带项目版本、仓库地址、`Copyright (c) 2026 zhangfan` 与 `SPDX-License-Identifier: MIT`；`check` 命令与 golden 快照保证同输入同输出。
-
-**English** — `regtools` compiles Excel register tables or canonical IR JSON into synthesizable APB / AHB-Lite register-file RTL, CMSIS-style C headers, Verilog `.vh` port macros and a Word register handbook. Validation runs before generation with source-row diagnostics, and every generated artifact carries a standard attribution banner.
-
 ## 演示
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="regtools 演示：一条命令将 Excel 寄存器表生成 Verilog RTL、C 头文件、.vh 宏与 Word 手册" width="100%">
+  <img src="https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/demo.gif" alt="regtools 演示：一条命令将 Excel 寄存器表生成 Verilog RTL、C 头文件、.vh 宏与 Word 手册" width="100%">
 </p>
+
+## 为什么用 regtools
+
+- **单一数据源**：Excel 寄存器表是唯一输入。RTL、C 头文件、`.vh` 宏与 Word 手册都从同一份经过校验的 Module IR 生成，不再出现多份文件各自漂移。
+- **生成前先校验**：位域重叠、越界、Verilog 关键字与地址格式问题在生成前报错，并直接定位回 Excel 源行。
+- **双总线开箱即用**：默认同时生成 APB 与 AHB-Lite 两套寄存器文件；七种 `AccessType` 语义统一覆盖配置、只写、W1C、脉冲、sticky、外部状态与写透传字段。
+- **可直接交付的文档**：中文 Word 手册包含寄存器一览、位域缩略图与字段明细表；C 头文件提供位域掩码、位偏移与 `Get / Set / Clr` 辅助函数。
+- **标准署名、可复现输出**：每个生成物文件头都包含项目版本、仓库地址、`Copyright (c) 2026 zhangfan` 与 `SPDX-License-Identifier: MIT`；golden 快照与 `check` 命令保证相同输入得到相同输出。
 
 ## 工作流
 
 <p align="center">
-  <img src="docs/images/architecture.png" alt="regtools workflow: register table to RTL, C header, Verilog macros and Word handbook" width="100%">
+  <img src="https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/architecture.png" alt="regtools 工作流：寄存器表 → 校验与规范化 → Module IR → RTL、C 头文件、Verilog 宏与 Word 手册" width="100%">
 </p>
 
 ## 输入：Excel 寄存器表
 
-Excel 只需一个 `regs` sheet，**一行一个字段**，同名 `RegsName` 连续排列，字段位域按 MSB → LSB 填写。`regtools normalize` 可以统一表头、列宽、行高与隔行底色（下图样式）。
+工作簿只需要一个 `regs` sheet：**一行一个字段**，同名 `RegsName` 的行连续排列，位域按 MSB → LSB 顺序填写。`regtools normalize` 可以统一表头、列宽、行高与相邻寄存器的交替底色（见下图）。
 
 <p align="center">
-  <img src="docs/images/excel-input-preview.png" alt="Excel register table format: RegsName, BaseAddr, OffsetAddr, Fname, Fstart, Fend, Fwidth, AccessType, Freset, Ffunction" width="100%">
+  <img src="https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/excel-input-preview.png" alt="Excel 寄存器表格式：RegsName、BaseAddr、OffsetAddr、Fname、Fstart、Fend、Fwidth、AccessType、Freset、Ffunction" width="100%">
 </p>
 
 ### 列定义
 
 | 列名 | 必填 | 说明 |
 |------|:----:|------|
-| `RegsName` | ✓ | 寄存器名；同名行必须连续 |
-| `BaseAddr` | ✓ | 寄存器块基址，hex 数字串（`10000` = `0x10000`，建议用文本单元格） |
-| `OffsetAddr` | ✓ | 寄存器偏移，hex 数字串（`C` = `0xC`） |
-| `Fname` | ✓ | 字段名 |
-| `Fstart` | ✓ | 字段最高位 MSB |
-| `Fend` | ✓ | 字段最低位 LSB |
-| `Fwidth` | ✓ | 字段位宽 |
-| `AccessType` | ✓ | 七种类型之一，见下表 |
-| `Freset` | ✓ | 复位值 |
-| `Fregtitle` | | 寄存器标题（只填该寄存器首行） |
-| `Fregdescription` | | 寄存器说明（只填该寄存器首行） |
-| `Ffunction` | | 字段短功能（Word「功能」列 / C 注释首选） |
-| `Fdescription` | | 字段详述（Excel 内用 `Alt+Enter` 换行） |
-| `Open` | | 有该列时仅生成 `Open=1` 的行 |
+| `RegsName` | 是 | 寄存器名；同名行必须连续 |
+| `BaseAddr` | 是 | 寄存器块基址，hex 数字串（`10000` = `0x10000`，建议使用文本单元格） |
+| `OffsetAddr` | 是 | 寄存器偏移，hex 数字串（`C` = `0xC`） |
+| `Fname` | 是 | 字段名 |
+| `Fstart` | 是 | 字段最高位 MSB |
+| `Fend` | 是 | 字段最低位 LSB |
+| `Fwidth` | 是 | 字段位宽 |
+| `AccessType` | 是 | 七种访问类型之一，见下表 |
+| `Freset` | 是 | 复位值 |
+| `Fregtitle` | 否 | 寄存器标题（只填该寄存器首行） |
+| `Fregdescription` | 否 | 寄存器说明（只填该寄存器首行） |
+| `Ffunction` | 否 | 字段短功能（Word「功能」列与 C 注释首选） |
+| `Fdescription` | 否 | 字段详述（Excel 内用 `Alt+Enter` 换行） |
+| `Open` | 否 | 存在该列时仅生成 `Open=1` 的行 |
 
 ### AccessType（七种，无别名）
 
@@ -74,27 +72,27 @@ Excel 只需一个 `regs` sheet，**一行一个字段**，同名 `RegsName` 连
 | `RF_WO` | 只写；读回 0；值在 RF | `W, R` | `W` |
 | `RF_W1C` | 软件写 1 清；值在 RF | `W1C, R` | `W1C` |
 | `RF_PULSE` | 写后单周期脉冲；读回 0 | `W_PULSE, R` | `W` |
-| `RF_STICKY` | 外部 `*_set` 置位 + 软件写 1 清；同周期硬件置位优先 | `W1C, WR` | `W1C` |
+| `RF_STICKY` | 外部 `*_set` 置位，软件写 1 清；同周期硬件置位优先 | `W1C, WR` | `W1C` |
 | `EXT_STATUS` | 外部状态只读；RF 只读 | `R, WR` | `R` |
 | `EXT_WT` | 写透传；值在外部；输出 `*_sel` / `*_wen` / `*_wrdata` | `WR, WR` | `R/W*` |
 
-> Excel 里只填七种 `AccessType` 名称；`R/W`、`W1C` 等短名仅用于 Word 手册显示映射。完整说明见 [`docs/ACCESS_TYPES.md`](docs/ACCESS_TYPES.md)。
+> Excel 里只填写七种 `AccessType` 名称；`R/W`、`W1C` 等短名只用于 Word 手册的显示映射。完整规则见 [`docs/ACCESS_TYPES.md`](https://github.com/Zhangfan-io/regtools/blob/main/docs/ACCESS_TYPES.md)。
 
 ## 输出：一次生成四类文件
 
 | 输出文件 | 内容 |
 |----------|------|
-| `*_apb_rf.v` / `*_ahb_rf.v` | APB 与 AHB-Lite 寄存器文件 Verilog RTL（`--bus apb\|ahb` 可只生成一种） |
-| `*_regs.h` | CMSIS 风格 C 头：`BASE_ADDR` / `OFFSET` / `ADDR`、位域掩码与 `Get / Set / Clr` 辅助函数 |
-| `*_rf.vh` | Verilog 多行 `` `define `` 宏：`declare` / `input` / `output` / `ports` / `connect` / `tieoff`，全扇出端口 |
-| `*_regs.docx` | Word 寄存器手册：寄存器一览 + 位域缩略图 + 字段明细表（中文，微软雅黑） |
+| `*_apb_rf.v` / `*_ahb_rf.v` | APB 与 AHB-Lite 寄存器文件 Verilog RTL（`--bus apb\|ahb` 可只生成一种总线） |
+| `*_regs.h` | CMSIS 风格 C 头文件：`BASE_ADDR` / `OFFSET` / `ADDR`、位域掩码与 `Get / Set / Clr` 辅助函数 |
+| `*_rf.vh` | 多行 Verilog `` `define `` 宏：`declare` / `input` / `output` / `ports` / `connect` / `tieoff`，全扇出端口 |
+| `*_regs.docx` | Word 寄存器手册：寄存器一览、位域缩略图与字段明细表 |
 
 <p align="center">
-  <img src="docs/images/generated-rtl-preview.png" alt="Generated Verilog register file with standard attribution banner" width="100%">
+  <img src="https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/generated-rtl-preview.png" alt="生成的 Verilog 寄存器文件，带标准署名文件头" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/images/handbook-preview.png" alt="Generated Word register handbook" width="72%">
+  <img src="https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/handbook-preview.png" alt="生成的 Word 寄存器手册" width="72%">
 </p>
 
 ## 快速开始
@@ -120,7 +118,7 @@ pip install -e ".[dev]"
 ### 三步体验
 
 ```bash
-# 1. 校验寄存器表（支持 text / json 输出）
+# 1. 校验寄存器描述（支持 text / json 输出）
 python -m regtools validate examples/access_kinds.ir.json
 
 # 2. 生成 RTL + C header + Verilog .vh
@@ -169,10 +167,10 @@ Excel 文件可以放在仓库的 `excel/` 目录，也可以直接传路径；`
 
 ## 样例与文档
 
-- 输入样例：`examples/access_kinds_accesstype.xlsx`（7 种 AccessType）、`examples/rcc_full.xlsx`、`examples/SRAMC_registers.xlsx`、`examples/sysreg.xlsx`
-- 完整需求与架构：[`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md)
-- AccessType 准则：[`docs/ACCESS_TYPES.md`](docs/ACCESS_TYPES.md) · 示例：[`docs/ACCESS_TYPES_ACCESSTYPE_EXAMPLES.md`](docs/ACCESS_TYPES_ACCESSTYPE_EXAMPLES.md)
-- Excel 作者约定：[`docs/EXCEL_AUTHORING.md`](docs/EXCEL_AUTHORING.md)
+- 输入样例：`examples/access_kinds_accesstype.xlsx`（覆盖七种 AccessType）、`examples/rcc_full.xlsx`、`examples/SRAMC_registers.xlsx`、`examples/sysreg.xlsx`
+- 完整需求与架构：[`docs/PROJECT_SPEC.md`](https://github.com/Zhangfan-io/regtools/blob/main/docs/PROJECT_SPEC.md)
+- AccessType 准则：[`docs/ACCESS_TYPES.md`](https://github.com/Zhangfan-io/regtools/blob/main/docs/ACCESS_TYPES.md) · 示例：[`docs/ACCESS_TYPES_ACCESSTYPE_EXAMPLES.md`](https://github.com/Zhangfan-io/regtools/blob/main/docs/ACCESS_TYPES_ACCESSTYPE_EXAMPLES.md)
+- Excel 作者约定：[`docs/EXCEL_AUTHORING.md`](https://github.com/Zhangfan-io/regtools/blob/main/docs/EXCEL_AUTHORING.md)
 
 ## 署名与许可
 
@@ -189,7 +187,7 @@ Excel 文件可以放在仓库的 `excel/` 目录，也可以直接传路径；`
 ```
 
 - 作者：zhangfan
-- 许可：[MIT](LICENSE)
+- 许可：[MIT](https://github.com/Zhangfan-io/regtools/blob/main/LICENSE)
 - 署名与仓库地址集中在 `src/regtools/branding.py`，可用环境变量覆盖而不改源码：
 
 ```powershell
