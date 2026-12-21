@@ -53,10 +53,11 @@ Allowed `AccessType` values (no aliases): `RF_RW`, `RF_WO`, `RF_W1C`, `RF_PULSE`
 
 ## Documentation
 
-- [English README](https://github.com/Zhangfan-io/regtools/blob/main/README.md)
-- [Chinese README](https://github.com/Zhangfan-io/regtools/blob/main/README.zh-CN.md)
+- [English README](https://github.com/Zhangfan-io/regtools/blob/main/README.en.md)
+- [Chinese README (default)](https://github.com/Zhangfan-io/regtools/blob/main/README.md)
+- [Chinese LLM overview](https://github.com/Zhangfan-io/regtools/blob/main/llms.zh-CN.txt)
 - [Excel authoring guide](https://github.com/Zhangfan-io/regtools/blob/main/docs/EXCEL_AUTHORING.md)
 - [AccessType rules](https://github.com/Zhangfan-io/regtools/blob/main/docs/ACCESS_TYPES.md)
 - [Project specification](https://github.com/Zhangfan-io/regtools/blob/main/docs/PROJECT_SPEC.md)
-- [Agent guidelines](https://github.com/Zhangfan-io/regtools/blob/main/AGENTS.md)
+- [Agent guidelines](https://github.com/Zhangfan-io/regtools/blob/main/AGENTS.md) · [中文版](https://github.com/Zhangfan-io/regtools/blob/main/AGENTS.zh-CN.md)
 - [Releases](https://github.com/Zhangfan-io/regtools/releases)
