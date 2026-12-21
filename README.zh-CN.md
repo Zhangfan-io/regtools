@@ -13,6 +13,8 @@
 
 面向 **MCU / SoC / IP** 设计的芯片寄存器代码生成器：一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog `.vh` 端口宏与 Word 寄存器手册。
 
+<sub><b>关键词</b>：Excel 转 Verilog 寄存器代码生成器 · 寄存器表 · APB / AHB-Lite RTL · C 头文件 · Verilog .vh 宏 · Word 寄存器手册 · MCU / SoC / IP · Python</sub>
+
 </div>
 
 ---

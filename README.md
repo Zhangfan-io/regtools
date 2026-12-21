@@ -13,6 +13,8 @@
 
 A chip register compiler for **MCU / SoC / IP** design: one Excel register table or IR JSON in, APB / AHB-Lite Verilog RTL, CMSIS-style C header, Verilog `.vh` port macros and a Word register handbook out.
 
+<sub><b>Keywords</b>: Excel to Verilog register generator · register map compiler · APB / AHB-Lite RTL · CMSIS C header · Verilog .vh macros · Word register handbook · MCU / SoC / IP · Python</sub>
+
 </div>
 
 ---
