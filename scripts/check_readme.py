@@ -122,22 +122,42 @@ def check() -> list[str]:
     if len(zh_h2) != len(en_h2):
         errors.append(f"H2 section count differs: README.md={len(zh_h2)} vs README.en.md={len(en_h2)}")
 
-    # AI sections and keyword lines
+    # AI sections
     if "给 AI 的说明" not in zh_text:
         errors.append("README.md missing '## 给 AI 的说明' section")
     if "For AI assistants" not in en_text:
         errors.append("README.en.md missing '## For AI assistants' section")
-    if "关键词" not in zh_text:
-        errors.append("README.md missing 关键词 line")
-    if "Keywords" not in en_text:
-        errors.append("README.en.md missing Keywords line")
+
+    # Writing hygiene: no bold/backticks inside tables, no bold spam, no keyword dumping
+    for label, text in (("README.md", zh_text), ("README.en.md", en_text)):
+        for line in text.splitlines():
+            if line.lstrip().startswith("|"):
+                if "`" in line:
+                    errors.append(f"{label}: inline code is not allowed inside tables: {line[:70]}")
+                if "**" in line:
+                    errors.append(f"{label}: bold is not allowed inside tables: {line[:70]}")
+        bold_spans = re.findall(r"\*\*[^*\n]+\*\*", text)
+        if len(bold_spans) > 3:
+            errors.append(f"{label}: too many bold spans ({len(bold_spans)} > 3)")
+        for banned in ("<sub>", "关键词：", "Keywords:", "Keywords :"):
+            if banned in text:
+                errors.append(f"{label}: avoid keyword dumping / decorative tag: {banned}")
+        table_count = sum(1 for l in text.splitlines() if l.lstrip().startswith("|"))
+        if table_count > 0:
+            # count contiguous tables (header + separator + rows)
+            tables = len(re.findall(r"\n\s*\|[^\n]*\|\s*\n\s*\|[\s:|-]+\|\s*\n", text))
+            if tables > 2:
+                errors.append(f"{label}: too many tables ({tables} > 2)")
+        code_fences = text.count("```")
+        if code_fences > 20:
+            errors.append(f"{label}: too many code fences ({code_fences // 2})")
 
     # Improper doc references
     for label, text in (("README.md", zh_text), ("README.en.md", en_text)):
         if "README.zh-CN" in text:
             errors.append(f"{label} still references removed README.zh-CN")
 
-    # Emoji in headings
+    # Emoji anywhere in headings; decorative symbols discouraged
     for label, text in (("README.md", zh_text), ("README.en.md", en_text)):
         for line in text.splitlines():
             if line.startswith("#") and EMOJI_RE.search(line):
