@@ -6,7 +6,7 @@ rem ============================================================
 rem  regtools one-click generate (double-click)
 rem  Default: all .xlsx/.xlsm/.json under excel\
 rem  Or drag a folder onto this .bat
-rem  Output: out\<excel_stem>\  (*_apb_rf.v *_ahb_rf.v *_regs.h *_rf.vh *_regs.docx)
+rem  Output: out\<excel_stem>\  (*_apb_rf.v *_ahb_rf.v *_regs.h *_rf.vh *_ral_pkg.sv *_regs.docx)
 rem ============================================================
 
 set "IN_DIR=%~dp0excel"
@@ -54,10 +54,10 @@ set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 echo === regtools one-click ===
 echo Input : %IN_DIR%
 echo Output: %OUT_DIR%\^<stem^>\  (one folder per Excel)
-echo Emit  : rtl + c-header + v-header + docx
+echo Emit  : rtl + c-header + v-header + ral + docx
 echo.
 
-%PYEXE% -m regtools generate "%IN_DIR%" --out "%OUT_DIR%" --emit rtl,c-header,v-header,docx
+%PYEXE% -m regtools generate "%IN_DIR%" --out "%OUT_DIR%" --emit rtl,c-header,v-header,ral,docx
 set "EC=%ERRORLEVEL%"
 
 echo.

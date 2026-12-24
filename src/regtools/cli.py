@@ -21,10 +21,10 @@ def _parse_bus(value: str) -> BusType:
 
 def _parse_emit(value: str) -> set[str]:
     emit = {x.strip().lower() for x in value.split(",") if x.strip()}
-    allowed = {"rtl", "c-header", "v-header", "docx"}
+    allowed = {"rtl", "c-header", "v-header", "ral", "docx"}
     if not emit:
         raise argparse.ArgumentTypeError(
-            "--emit is empty (use rtl, c-header, v-header, and/or docx)"
+            "--emit is empty (use rtl, c-header, v-header, ral, and/or docx)"
         )
     unknown = emit - allowed
     if unknown:
@@ -177,6 +177,12 @@ def _emit_files(
         path = out_dir / vh_filename(module)
         path.write_text(generate_verilog_header(module), encoding="utf-8")
         wrote.append(path)
+    if "ral" in emit:
+        from regtools.backends.ral import generate_ral, ral_filename
+
+        path = out_dir / ral_filename(module)
+        path.write_text(generate_ral(module), encoding="utf-8")
+        wrote.append(path)
     if "docx" in emit:
         from regtools.backends.docx import docx_filename, generate_docx
 
@@ -191,6 +197,7 @@ def _planned_basenames(
     *,
     bus_override: BusType | None = None,
 ) -> list[str]:
+    from regtools.backends.ral import ral_filename
     from regtools.backends.rtl import rtl_modules_for_emit, verilog_filename
 
     names: list[str] = []
@@ -202,6 +209,8 @@ def _planned_basenames(
         names.append(f"{module.name.lower()}_regs.h")
     if "v-header" in emit:
         names.append(f"{module.name.lower()}_rf.vh")
+    if "ral" in emit:
+        names.append(ral_filename(module))
     if "docx" in emit:
         names.append(f"{module.name.lower()}_regs.docx")
     return names
@@ -495,7 +504,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="regtools",
         description=(
-            "Excel / IR JSON → Verilog / C-header / Verilog .vh / Word handbook"
+            "Excel / IR JSON → Verilog / C-header / Verilog .vh / "
+            "UVM RAL / Word handbook"
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -553,17 +563,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_gen = sub.add_parser(
         "generate",
-        help="generate Verilog, C header, Verilog .vh, and/or Word handbook",
+        help=(
+            "generate Verilog, C header, Verilog .vh, UVM RAL, "
+            "and/or Word handbook"
+        ),
     )
     add_common(p_gen)
     p_gen.add_argument("--out", default="out", help="output directory (default: out/)")
     p_gen.add_argument(
         "--emit",
         type=_parse_emit,
-        default=_parse_emit("rtl,c-header,v-header"),
+        default=_parse_emit("rtl,c-header,v-header,ral"),
         help=(
-            "comma list: rtl,c-header,v-header,docx "
-            "(default: rtl,c-header,v-header)"
+            "comma list: rtl,c-header,v-header,ral,docx "
+            "(default: rtl,c-header,v-header,ral)"
         ),
     )
     p_gen.set_defaults(func=_cmd_generate)
@@ -576,15 +589,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_check.add_argument(
         "--golden",
         required=True,
-        help="directory of expected *_apb_rf.v / *_ahb_rf.v / *_regs.h / *_rf.vh [/ *_regs.docx]",
+        help=(
+            "directory of expected *_apb_rf.v / *_ahb_rf.v / *_regs.h / "
+            "*_rf.vh / *_ral_pkg.sv [/ *_regs.docx]"
+        ),
     )
     p_check.add_argument(
         "--emit",
         type=_parse_emit,
-        default=_parse_emit("rtl,c-header,v-header"),
+        default=_parse_emit("rtl,c-header,v-header,ral"),
         help=(
-            "comma list: rtl,c-header,v-header,docx "
-            "(default: rtl,c-header,v-header)"
+            "comma list: rtl,c-header,v-header,ral,docx "
+            "(default: rtl,c-header,v-header,ral)"
         ),
     )
     p_check.set_defaults(func=_cmd_check)

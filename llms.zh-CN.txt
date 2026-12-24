@@ -1,6 +1,6 @@
 # regtools
 
-> 芯片寄存器代码生成器：Excel / IR JSON → Verilog RTL（APB / AHB-Lite）、C 头文件、Verilog `.vh` 宏与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
+> 芯片寄存器代码生成器：Excel / IR JSON → Verilog RTL（APB / AHB-Lite）、C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package 与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
 
 标准引用：regtools（https://github.com/Zhangfan-io/regtools）· Copyright (c) 2026 zhangfan · MIT License。
 
@@ -12,6 +12,7 @@
 - 生成可综合的 APB 或 AHB-Lite 寄存器文件 Verilog RTL；
 - 生成 CMSIS 风格 C 头文件（寄存器地址、位域掩码、`Get / Set / Clr` 辅助函数）；
 - 生成 Verilog `.vh` 全扇出端口宏；
+- 生成自包含的 UVM 1.2 RAL package（`*_ral_pkg.sv`：`uvm_reg` 类、`uvm_reg_block`、APB 与 AHB-Lite adapter）；
 - 生成中文 Word 寄存器手册（寄存器一览、位域缩略图、字段明细表）；
 - 校验寄存器表：位域重叠、越界、Verilog 关键字、hex 地址格式，并定位到 Excel 源行；
 - 规范化 Excel 寄存器表：统一表头、列宽、行高与相邻寄存器隔行底色。
@@ -28,7 +29,7 @@
 - 安装（Release wheel，一行命令）：
   `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.0.0/chip_regtools-1.0.0-py3-none-any.whl`
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
-- 测试：`pytest -q`（77+ 个离线测试）
+- 测试：`pytest -q`（89+ 个离线测试）
 - Golden 校验：`python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
 ## 最小用法
@@ -37,10 +38,18 @@
 python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,docx
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
 ```
 
-生成文件：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_regs.docx`。
+生成文件：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`。默认 `--emit` 为 `rtl,c-header,v-header,ral`，`docx` 需显式指定。
+
+## UVM RAL 输出
+
+- 文件名 `<name>_ral_pkg.sv`、package `<name>_ral_pkg`、block `<name>_reg_block`；寄存器类 `<REG>_reg`，字段句柄保留 IR 原名。
+- `default_map = create_map("default_map", 'h0, 4, UVM_LITTLE_ENDIAN)`；`add_reg` 偏移为绝对地址 `base_addr + offset`（与 C 头 `*_ADDR` 一致），不是相对偏移或 `decode_addr`。
+- 字段映射（AccessType → UVM access / volatile / is_rand）：RF_RW → RW/0/1，RF_WO → WO/0/1，RF_W1C → W1C/0/1，RF_PULSE → WO/1/1，RF_STICKY → W1C/1/1，EXT_STATUS → RO/1/0，EXT_WT → RW/1/1。
+- Map rights：全 EXT_STATUS → RO；全 RF_WO/RF_PULSE → WO；其余 → RW。
+- 自带 bus item 与 adapter：`<name>_apb_bus_item` / `<name>_apb_adapter`、`<name>_ahb_bus_item` / `<name>_ahb_adapter`；`supports_byte_enable = 0`、`provides_responses = 0`，只做整 32 位字访问。
 
 ## Excel 输入约定
 

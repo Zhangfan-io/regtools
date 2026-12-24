@@ -79,7 +79,7 @@ Excel 里对 `Fdescription` 按 Alt+Enter，不要嵌 Markdown 表或另开 Enum
 
 1. 把 `.xlsx` 放进 `excel/` 目录  
 2. **双击** `run_all.bat`  
-3. 产物在 `out/<表名>/`（每个 Excel 一个子目录）：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_regs.docx`
+3. 产物在 `out/<表名>/`（每个 Excel 一个子目录）：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`
 
 也可把含 Excel 的文件夹拖到 `run_all.bat` 上。
 
@@ -94,14 +94,14 @@ pip install -e .
 
 ```bash
 python -m regtools validate path.xlsx --name myip
-python -m regtools generate path.xlsx --out out --name myip --emit rtl,c-header,v-header,docx
+python -m regtools generate path.xlsx --out out --name myip --emit rtl,c-header,v-header,ral,docx
 # → out/<xlsx文件名不含后缀>/...
 ```
 
 或整目录（每个表各自子目录）：
 
 ```bash
-python -m regtools generate excel --out out --emit rtl,c-header,v-header,docx
+python -m regtools generate excel --out out --emit rtl,c-header,v-header,ral,docx
 # → out/foo/foo_apb_rf.v foo_ahb_rf.v ...
 # → out/bar/bar_apb_rf.v bar_ahb_rf.v ...
 ```

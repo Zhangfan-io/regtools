@@ -1,6 +1,6 @@
 # regtools
 
-芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
+芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏、UVM 1.2 RAL 寄存器模型（SystemVerilog package）和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
 
 简体中文 | [English](README.en.md)
 
@@ -19,15 +19,16 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 
 - 生成前校验位域重叠、越界、Verilog 关键字和 hex 地址格式，错误会定位到 Excel 源行。
 - 默认同时生成 APB 与 AHB-Lite 两种寄存器文件，也可以用 --bus 只生成一种。
+- 默认生成自包含的 UVM 1.2 RAL package：每个寄存器一个 uvm_reg、一个 uvm_reg_block，并自带 APB 与 AHB-Lite adapter，验证环境无需手写寄存器模型。
 - 支持七种 AccessType：普通读写、只写、写 1 清、单周期脉冲、sticky、外部状态与写透传。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 77 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
+- 自带 89 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
 ## 工作流
 
-![regtools 工作流：寄存器表、校验与规范化、Module IR、四类输出](docs/images/architecture.zh-CN.png)
+![regtools 工作流：寄存器表、校验与规范化、Module IR、多类输出](docs/images/architecture.zh-CN.png)
 
 ## Excel 输入格式
 
@@ -70,12 +71,40 @@ Excel 里只填下面七个名称，不接受别名；R/W、W1C 这类短标签�
 
 ## 输出文件
 
-一次生成默认输出四类文件：
+默认一次生成五类文件（--emit rtl,c-header,v-header,ral）；加 --emit docx 额外生成 Word 手册。以 examples/access_kinds.ir.json 为例，输出位于 out/access_kinds/：
 
 - access_kinds_apb_rf.v、access_kinds_ahb_rf.v：APB 与 AHB-Lite 寄存器文件 RTL。
 - access_kinds_regs.h：C 头文件，包含基址、偏移、绝对地址、位域掩码以及 Get / Set / Clr 辅助函数。
 - access_kinds_rf.vh：Verilog 宏头，提供 declare、input、output、ports、connect、tieoff 等全扇出端口宏。
-- access_kinds_regs.docx：中文 Word 寄存器手册，包含寄存器一览、位域缩略图和字段明细表。
+- access_kinds_ral_pkg.sv：自包含 UVM 1.2 RAL package。
+- access_kinds_regs.docx（--emit docx）：中文 Word 寄存器手册，包含寄存器一览、位域缩略图和字段明细表。
+
+RAL package 约定（文件名 `<name>_ral_pkg.sv`、package `<name>_ral_pkg` 与 block `<name>_reg_block` 使用小写模块名；寄存器类 `<REG>_reg` 与成员名保留 IR 中的寄存器/字段拼写）：
+
+- 文件带统一署名/SPDX 文件头和 include guard；package 内 `import uvm_pkg::*;` 并 `` `include "uvm_macros.svh" ``。每个寄存器一个 `class <REG>_reg extends uvm_reg`：`rand uvm_reg_field` 字段在 `build()` 中 `configure(this, width, lsb, access, volatile, reset, has_reset, is_rand, individually_accessible)`，`has_reset=1`，`super.new(name, 32, UVM_NO_COVERAGE)`。
+- `class <name>_reg_block extends uvm_reg_block` 的 `build()` 先 `default_map = create_map("default_map", 'h0, 4, UVM_LITTLE_ENDIAN)`，再对每个寄存器 `configure(this)`、`build()`、`default_map.add_reg(reg, '<addr>, "<rights>")`，末尾 `lock_model()`。
+- 地址约定：IR 语义为 `abs_addr = base_addr + offset`；RTL 用低 addr_width 位的 `decode_addr` 解码；C 头用绝对地址 `*_ADDR`。RAL 的 default_map base 固定为 `'h0`，`add_reg` 偏移直接写绝对地址 `abs_addr`（与 C 头 `*_ADDR` 一致），所以 `get_address()` 默认返回绝对地址，多 BaseAddr 的模块也无需特殊处理。不要再把 default_map 的 base 设为模块 BaseAddr，否则地址会重复相加。
+- 字段 access 映射（AccessType → UVM access / volatile / is_rand）：
+  - RF_RW → RW / 0 / 1
+  - RF_WO → WO / 0 / 1（只写、读回 0，由 UVM 的 WO 策略表达）
+  - RF_W1C → W1C / 0 / 1
+  - RF_PULSE → WO / 1 / 1（写后单周期脉冲、读回 0，按易失只写字段处理，镜像值不作持久检查）
+  - RF_STICKY → W1C / 1 / 1（硬件 `*_set` 可置位，故 volatile=1）
+  - EXT_STATUS → RO / 1 / 0（外部状态，只读且易失）
+  - EXT_WT → RW / 1 / 1（写透传，值在外部可被硬件改写）
+  - `individually_accessible`：字段占用的字节通道不被同寄存器其他字段共享时为 1，否则为 0；`reset` 取 IR 的 `reset` 十六进制值。
+  - RAL 只描述字段的软件访问策略与易失性；`RF_PULSE` 的单周期脉冲和 `RF_STICKY` 的同周期硬件置位优先仍由 RTL 实现，镜像/预测值不等价于逐周期硬件行为。
+- 寄存器 map rights：全部字段为 EXT_STATUS → `"RO"`；全部字段为 RF_WO/RF_PULSE → `"WO"`；其余（含 RF_W1C/RF_STICKY 混合）→ `"RW"`。
+- adapter：package 自带最小 `uvm_sequence_item` bus item 与 `uvm_reg_adapter` 派生类，不依赖外部 VIP。APB 版为 `<name>_apb_bus_item`（addr/data/write/strb）与 `<name>_apb_adapter`；AHB-Lite 版为 `<name>_ahb_bus_item`（addr/data/write/size，size 固定 3'b010 即 32 位 HSIZE）与 `<name>_ahb_adapter`。两个 adapter 都设 `supports_byte_enable = 0`、`provides_responses = 0`，只做整字访问：`reg2bus()` 生成对应 bus item，`bus2reg()` 回填 kind/addr/data 且 `status = UVM_IS_OK`。总线的引脚级时序仍由验证环境的 APB / AHB-Lite driver 按 bus item 实现。
+- 最小接入方式：
+
+```systemverilog
+access_kinds_reg_block regmodel = access_kinds_reg_block::type_id::create("regmodel");
+access_kinds_apb_adapter adapter = access_kinds_apb_adapter::type_id::create("adapter");
+regmodel.build();  // build() 末尾已 lock_model()
+regmodel.default_map.set_sequencer(sequencer, adapter);
+regmodel.default_map.set_auto_predict(1);
+```
 
 ![生成的 Verilog 文件头与寄存器 RTL](docs/images/generated-rtl-preview.zh-CN.png)
 
@@ -107,13 +136,13 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 ```
 
-生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下会有两个 .v、一个 .h 和一个 .vh。
+生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 还会生成手册。
 
 从 Excel 生成全套：
 
 ```bash
 python -m regtools init-template -o my_regs.xlsx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,docx
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
 ```
 
 Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat，结果输出到 out/<表名>/。
@@ -121,7 +150,7 @@ Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat
 ## 命令行
 
 - validate：解析并校验 Excel 或 IR JSON，可用 --format text 或 json 输出。
-- generate：生成 RTL、C 头文件、.vh 宏和 Word 手册，支持 --emit、--bus、--addr-width、--name。
+- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package 和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、docx；默认 rtl,c-header,v-header,ral）、--bus、--addr-width 和 --name。
 - dump-ir：写出规范化后的 IR JSON。
 - check：重新生成并与 --golden 目录逐文件对比。
 - init-template：写出带列契约的起步 Excel。
@@ -150,7 +179,7 @@ pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
 ```
 
-77 个测试全部离线运行，不访问外网。GitHub Actions 每次 push 会运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比。
+89 个测试全部离线运行，不访问外网。GitHub Actions 每次 push 会运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比。
 
 ## 文档
 

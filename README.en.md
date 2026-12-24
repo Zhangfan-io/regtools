@@ -1,6 +1,6 @@
 # regtools
 
-A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros and a Word register handbook for MCU, SoC and IP peripheral development.
+A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros, a UVM 1.2 RAL register model (SystemVerilog package) and a Word register handbook for MCU, SoC and IP peripheral development.
 
 [简体中文](README.md) | English
 
@@ -19,15 +19,16 @@ regtools treats the register table as the single source of truth. Excel definiti
 
 - Detects overlapping bit ranges, out-of-range fields, Verilog keywords and malformed hex addresses before generation, pointing back to the source Excel row.
 - Generates both APB and AHB-Lite register files by default; use --bus to generate one bus only.
+- Generates a self-contained UVM 1.2 RAL package by default: one uvm_reg per register, one uvm_reg_block, plus APB and AHB-Lite adapters, so verification environments do not need a hand-written register model.
 - Supports seven AccessType values: read/write, write-only, write-1-clear, pulse, sticky, external status and write-through.
 - Every generated file starts with the project version, repository URL, copyright and SPDX license identifier.
-- Ships 77 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
+- Ships 89 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
 
 It does not do RTL synthesis, place and route, static timing or CPU simulation. Use it alongside Verilator, Icarus Verilog, cocotb, Yosys or Renode for those stages.
 
 ## Workflow
 
-![regtools workflow: register table, validation and normalization, Module IR, four output families](https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/architecture.png)
+![regtools workflow: register table, validation and normalization, Module IR, multiple output families](https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/architecture.png)
 
 ## Excel input format
 
@@ -70,12 +71,40 @@ See [docs/ACCESS_TYPES.md](https://github.com/Zhangfan-io/regtools/blob/main/doc
 
 ## Output files
 
-A default run generates four kinds of files:
+A default run generates five kinds of files (--emit rtl,c-header,v-header,ral); add --emit docx to also generate the Word handbook. For examples/access_kinds.ir.json, results go to out/access_kinds/:
 
 - access_kinds_apb_rf.v and access_kinds_ahb_rf.v: APB and AHB-Lite register-file RTL.
 - access_kinds_regs.h: C header with base address, offsets, absolute addresses, field masks and Get / Set / Clr helpers.
 - access_kinds_rf.vh: Verilog macro header with declare, input, output, ports, connect and tieoff macros for full-fanout ports.
-- access_kinds_regs.docx: Chinese Word register handbook with a register overview, bitfield maps and field detail tables.
+- access_kinds_ral_pkg.sv: self-contained UVM 1.2 RAL package.
+- access_kinds_regs.docx (--emit docx): Chinese Word register handbook with a register overview, bitfield maps and field detail tables.
+
+RAL package conventions (file `<name>_ral_pkg.sv`, package `<name>_ral_pkg` and block `<name>_reg_block` use the lowercased module name; register classes `<REG>_reg` and member names preserve the IR register/field spelling):
+
+- The file carries the standard attribution/SPDX banner and an include guard; the package has `import uvm_pkg::*;` and `` `include "uvm_macros.svh" ``. Each register is a `class <REG>_reg extends uvm_reg`: `rand uvm_reg_field` handles are configured in `build()` with `configure(this, width, lsb, access, volatile, reset, has_reset, is_rand, individually_accessible)`, `has_reset=1`, and `super.new(name, 32, UVM_NO_COVERAGE)`.
+- `class <name>_reg_block extends uvm_reg_block` builds `default_map = create_map("default_map", 'h0, 4, UVM_LITTLE_ENDIAN)`, then for every register calls `configure(this)`, `build()`, `default_map.add_reg(reg, '<addr>, "<rights>")`, and finishes with `lock_model()`.
+- Addressing: IR defines `abs_addr = base_addr + offset`; RTL decodes the low addr_width bits (`decode_addr`); the C header uses absolute `*_ADDR`. The RAL default map base is fixed at `'h0`, and `add_reg` offsets are the absolute address `abs_addr` (same as C header `*_ADDR`), so `get_address()` returns the absolute address by default, including for modules with multiple BaseAddr values. Do not also set the default map base to the module BaseAddr, or addresses are added twice.
+- Field access mapping (AccessType -> UVM access / volatile / is_rand):
+  - RF_RW -> RW / 0 / 1
+  - RF_WO -> WO / 0 / 1 (write-only, reads return 0; expressed by the UVM WO policy)
+  - RF_W1C -> W1C / 0 / 1
+  - RF_PULSE -> WO / 1 / 1 (single-cycle pulse after write, reads return 0; treated as a volatile write-only field, no persistent mirror check)
+  - RF_STICKY -> W1C / 1 / 1 (hardware `*_set` can set it, hence volatile=1)
+  - EXT_STATUS -> RO / 1 / 0 (external status, read-only and volatile)
+  - EXT_WT -> RW / 1 / 1 (write-through, value lives outside and hardware can change it)
+  - `individually_accessible` is 1 when every byte lane the field touches is not shared with another field in the same register, otherwise 0; `reset` uses the IR `reset` hex value.
+  - RAL only describes software access policy and volatility; the single-cycle `RF_PULSE` pulse and same-cycle hardware-set priority of `RF_STICKY` are still implemented in RTL, so mirror/prediction is not equivalent to cycle-accurate hardware behavior.
+- Register map rights: all fields EXT_STATUS -> `"RO"`; all fields RF_WO/RF_PULSE -> `"WO"`; otherwise (including W1C/sticky mix) -> `"RW"`.
+- Adapters: the package includes minimal self-contained `uvm_sequence_item` bus items and `uvm_reg_adapter` subclasses with no external VIP dependency. APB uses `<name>_apb_bus_item` (addr/data/write/strb) and `<name>_apb_adapter`; AHB-Lite uses `<name>_ahb_bus_item` (addr/data/write/size with size fixed to 3'b010, 32-bit HSIZE) and `<name>_ahb_adapter`. Both adapters set `supports_byte_enable = 0` and `provides_responses = 0` for full-word accesses only: `reg2bus()` creates the bus item and `bus2reg()` fills kind/addr/data with `status = UVM_IS_OK`. Pin-level APB / AHB-Lite timing still comes from the environment driver consuming the bus item.
+- Minimal hook-up:
+
+```systemverilog
+access_kinds_reg_block regmodel = access_kinds_reg_block::type_id::create("regmodel");
+access_kinds_apb_adapter adapter = access_kinds_apb_adapter::type_id::create("adapter");
+regmodel.build();  // build() already calls lock_model()
+regmodel.default_map.set_sequencer(sequencer, adapter);
+regmodel.default_map.set_auto_predict(1);
+```
 
 ![Generated Verilog file header and register RTL](https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/generated-rtl-preview.png)
 
@@ -107,13 +136,13 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 ```
 
-Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file and one .vh file.
+Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook.
 
 Generate everything from Excel:
 
 ```bash
 python -m regtools init-template -o my_regs.xlsx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,docx
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
 ```
 
 On Windows you can also put Excel files into the excel/ folder and double-click run_all.bat. Results go to out/<sheet-name>/.
@@ -121,7 +150,7 @@ On Windows you can also put Excel files into the excel/ folder and double-click 
 ## CLI
 
 - validate: parse and validate Excel or IR JSON; --format text or json.
-- generate: emit RTL, C header, .vh macros and Word handbook; supports --emit, --bus, --addr-width and --name.
+- generate: emit RTL, C header, .vh macros, UVM RAL package and Word handbook; supports --emit (rtl, c-header, v-header, ral, docx; default rtl,c-header,v-header,ral), --bus, --addr-width and --name.
 - dump-ir: write the normalized IR JSON.
 - check: regenerate and diff every file against a --golden directory.
 - init-template: write a starter Excel workbook with the column contract.
@@ -150,7 +179,7 @@ pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
 ```
 
-All 77 tests run offline with no network access. GitHub Actions runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison on every push.
+All 89 tests run offline with no network access. GitHub Actions runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison on every push.
 
 ## Documentation
 

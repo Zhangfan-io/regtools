@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "chip-regtools"
 version = "1.0.0"
-description = "Excel / IR JSON → Verilog RTL (APB / AHB-Lite) + C header + Verilog .vh + Word handbook register compiler for MCU / SoC / IP design"
+description = "Excel / IR JSON → Verilog RTL (APB / AHB-Lite) + C header + Verilog .vh + UVM RAL + Word handbook register compiler for MCU / SoC / IP design"
 readme = { file = "README.en.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = "MIT"
@@ -19,6 +19,9 @@ keywords = [
   "excel",
   "apb",
   "ahb",
+  "uvm",
+  "ral",
+  "systemverilog",
   "eda",
   "ic-design",
   "docx",
@@ -56,7 +59,7 @@ regtools = "regtools.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-regtools = ["backends/rtl/templates/*.j2"]
+regtools = ["backends/rtl/templates/*.j2", "backends/ral/templates/*.j2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

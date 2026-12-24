@@ -1,0 +1,158 @@
+//============================================================================
+//  {{ banner_line }}
+//  {{ legal_line }}
+//  {{ do_not_edit }}
+//  Description: {{ description }}
+//  Bus: {{ bus }}
+//  UVM RAL package: {{ package_name }} (UVM 1.2; APB and AHB-Lite adapters included)
+//  Addressing: default_map base 'h0; add_reg offsets are absolute addresses (base_addr + offset)
+//============================================================================
+`ifndef {{ guard }}
+`define {{ guard }}
+package {{ package_name }};
+    import uvm_pkg::*;
+    `include "uvm_macros.svh"
+{% for reg in registers %}
+
+    // ------------------------------------------------------------------------
+    // Register: {{ reg.name }} (base_addr + offset = 0x{{ reg.base_addr_hex }} + 0x{{ reg.offset_hex }} = 0x{{ reg.abs_addr_hex }})
+    // ------------------------------------------------------------------------
+    class {{ reg.class_name }} extends uvm_reg;
+        `uvm_object_utils({{ reg.class_name }})
+{% for field in reg.fields %}
+        rand uvm_reg_field {{ field.name }};
+{% endfor %}
+
+        function new(string name = "{{ reg.class_name }}");
+            super.new(name, {{ data_width }}, UVM_NO_COVERAGE);
+        endfunction
+
+        virtual function void build();
+{% for field in reg.fields %}
+            {{ field.name }} = uvm_reg_field::type_id::create("{{ field.name }}");
+            {{ field.name }}.configure(this, {{ field.width }}, {{ field.lsb }}, "{{ field.access }}", {{ field.volatile }}, {{ field.reset }}, {{ field.has_reset }}, {{ field.is_rand }}, {{ field.individually_accessible }});
+{% endfor %}
+        endfunction
+    endclass
+{% endfor %}
+
+    // ------------------------------------------------------------------------
+    // Register block: {{ block_name }}
+    // ------------------------------------------------------------------------
+    class {{ block_name }} extends uvm_reg_block;
+        `uvm_object_utils({{ block_name }})
+{% for reg in registers %}
+        rand {{ reg.class_name }} {{ reg.name }};
+{% endfor %}
+
+        function new(string name = "{{ block_name }}");
+            super.new(name, UVM_NO_COVERAGE);
+        endfunction
+
+        virtual function void build();
+            default_map = create_map("default_map", 'h0, 4, UVM_LITTLE_ENDIAN);
+{% for reg in registers %}
+            {{ reg.name }} = {{ reg.class_name }}::type_id::create("{{ reg.name }}");
+            {{ reg.name }}.configure(this);
+            {{ reg.name }}.build();
+            default_map.add_reg({{ reg.name }}, {{ reg.addr_lit }}, "{{ reg.rights }}");
+{% endfor %}
+            lock_model();
+        endfunction
+    endclass
+
+    // ------------------------------------------------------------------------
+    // APB bus item and adapter (self-contained, 32-bit data)
+    // ------------------------------------------------------------------------
+    class {{ prefix }}_apb_bus_item extends uvm_sequence_item;
+        `uvm_object_utils({{ prefix }}_apb_bus_item)
+        rand bit [31:0] addr;
+        rand bit [31:0] data;
+        rand bit        write;
+        rand bit [3:0]  strb;
+
+        function new(string name = "{{ prefix }}_apb_bus_item");
+            super.new(name);
+        endfunction
+    endclass
+
+    class {{ prefix }}_apb_adapter extends uvm_reg_adapter;
+        `uvm_object_utils({{ prefix }}_apb_adapter)
+
+        function new(string name = "{{ prefix }}_apb_adapter");
+            super.new(name);
+            supports_byte_enable = 0;
+            provides_responses   = 0;
+        endfunction
+
+        virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
+            {{ prefix }}_apb_bus_item item;
+            item = {{ prefix }}_apb_bus_item::type_id::create("item");
+            item.addr  = rw.addr[31:0];
+            item.data  = rw.data[31:0];
+            item.write = (rw.kind == UVM_WRITE);
+            item.strb  = (rw.kind == UVM_WRITE) ? 4'hF : 4'h0;
+            return item;
+        endfunction
+
+        virtual function void bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw);
+            {{ prefix }}_apb_bus_item item;
+            if (!$cast(item, bus_item)) begin
+                `uvm_fatal("{{ prefix.upper() }}_APB_ADAPTER", "bus2reg: bus_item is not of type {{ prefix }}_apb_bus_item")
+                return;
+            end
+            rw.kind   = item.write ? UVM_WRITE : UVM_READ;
+            rw.addr   = item.addr;
+            rw.data   = item.data;
+            rw.status = UVM_IS_OK;
+        endfunction
+    endclass
+
+    // ------------------------------------------------------------------------
+    // AHB-Lite bus item and adapter (self-contained, 32-bit data)
+    // ------------------------------------------------------------------------
+    class {{ prefix }}_ahb_bus_item extends uvm_sequence_item;
+        `uvm_object_utils({{ prefix }}_ahb_bus_item)
+        rand bit [31:0] addr;
+        rand bit [31:0] data;
+        rand bit        write;
+        rand bit [2:0]  size;    // HSIZE: 3'b010 = 32-bit word
+
+        function new(string name = "{{ prefix }}_ahb_bus_item");
+            super.new(name);
+        endfunction
+    endclass
+
+    class {{ prefix }}_ahb_adapter extends uvm_reg_adapter;
+        `uvm_object_utils({{ prefix }}_ahb_adapter)
+
+        function new(string name = "{{ prefix }}_ahb_adapter");
+            super.new(name);
+            supports_byte_enable = 0;
+            provides_responses   = 0;
+        endfunction
+
+        virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
+            {{ prefix }}_ahb_bus_item item;
+            item = {{ prefix }}_ahb_bus_item::type_id::create("item");
+            item.addr  = rw.addr[31:0];
+            item.data  = rw.data[31:0];
+            item.write = (rw.kind == UVM_WRITE);
+            item.size  = 3'b010;
+            return item;
+        endfunction
+
+        virtual function void bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw);
+            {{ prefix }}_ahb_bus_item item;
+            if (!$cast(item, bus_item)) begin
+                `uvm_fatal("{{ prefix.upper() }}_AHB_ADAPTER", "bus2reg: bus_item is not of type {{ prefix }}_ahb_bus_item")
+                return;
+            end
+            rw.kind   = item.write ? UVM_WRITE : UVM_READ;
+            rw.addr   = item.addr;
+            rw.data   = item.data;
+            rw.status = UVM_IS_OK;
+        endfunction
+    endclass
+endpackage
+`endif  // {{ guard }}
