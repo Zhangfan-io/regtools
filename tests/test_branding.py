@@ -51,11 +51,11 @@ def test_rtl_and_headers_use_standard_banner_and_spdx() -> None:
         assert AUTHOR in text
         assert "Copyright (c) 2026 zhangfan" in text
         assert "SPDX-License-Identifier: MIT" in text
-        assert "regtools v1.1.0" in text
+        assert "regtools v1.2.0" in text
         assert "do not edit" in text.lower()
 
     rtl = generate_verilog(mod)
-    assert rtl.splitlines()[1].startswith("//  regtools v1.1.0")
+    assert rtl.splitlines()[1].startswith("//  regtools v1.2.0")
     assert rtl.splitlines()[2].startswith("//  Copyright (c) 2026 zhangfan")
     assert LEGAL_LINE in rtl
 

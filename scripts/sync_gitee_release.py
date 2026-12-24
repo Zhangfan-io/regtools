@@ -375,7 +375,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--repo", required=True, help="Gitee repository OWNER/REPO")
-    parser.add_argument("--tag", required=True, help="Release tag name (e.g. v1.1.0)")
+    parser.add_argument("--tag", required=True, help="Release tag name (e.g. v1.2.0)")
     parser.add_argument("--name", required=True, help="Release display name")
     parser.add_argument("--token", required=True, help="Gitee access token")
     parser.add_argument("--body", default="", help="Release description/body")

@@ -31,7 +31,7 @@
 - 发布包名：`chip-regtools`（导入包与命令行仍为 `regtools`）
 - 入口：`python -m regtools` 或 `regtools` 命令
 - 安装（Release wheel，一行命令）：
-  `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.1.0/chip_regtools-1.1.0-py3-none-any.whl`
+  `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.2.0/chip_regtools-1.2.0-py3-none-any.whl`
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
 - 测试：`pytest -q`（163 个离线测试）
 - cocotb RTL 冒烟：`python tests/cocotb/run_smoke.py --rtl-dir <含 access_kinds_{apb,ahb,axi4lite}_rf.v 的目录>`（需要 cocotb >= 2.0 与 Icarus Verilog 等受支持仿真器；5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite 用例；CI `sim` job 运行）

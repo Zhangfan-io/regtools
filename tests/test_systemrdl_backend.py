@@ -147,7 +147,7 @@ def test_rdl_naming_and_branding() -> None:
     assert lines[2] == f"//  {LEGAL_LINE}"
     assert lines[3] == f"//  {DO_NOT_EDIT}"
     for needle in (
-        "regtools v1.1.0",
+        "regtools v1.2.0",
         REPO_URL,
         AUTHOR,
         "Copyright (c) 2026 zhangfan",

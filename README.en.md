@@ -9,7 +9,7 @@ Gitee mirror (placeholder): [gitee.com/asouthpark/regtools](https://gitee.com/as
 [![CI](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](https://github.com/Zhangfan-io/regtools/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-0F172A.svg)](https://www.python.org/)
-[![Release](https://img.shields.io/badge/release-v1.1.0-0D9488.svg)](https://github.com/Zhangfan-io/regtools/releases/tag/v1.1.0)
+[![Release](https://img.shields.io/badge/release-v1.2.0-0D9488.svg)](https://github.com/Zhangfan-io/regtools/releases/tag/v1.2.0)
 
 ## Demo
 
@@ -182,7 +182,7 @@ IP-XACT 1685-2014 / 1685-2022 export conventions (--emit ipxact; file uses the l
 - Ports: `model/ports` matches the generated RTL module port-for-port (name, direction, width) for the active bus; `--bus` overrides RTL and IP-XACT together. Supported buses: APB (`pclk`, `prstn`, `paddr`, `psel`, `penable`, `pwrite`, `pwdata`, `pstrb`, `pready`, `pslverr`, `prdata`), AHB-Lite (`hclk`, `hrstn`, `hsel`, `haddr`, `hwdata`, `hburst`, `hsize`, `htrans`, `hwrite`, `hreadyin`, `hreadyout`, `hresp`, `hrdata`) and AXI4-Lite (`aclk`, `aresetn`, `awaddr`, `awvalid`, `awready`, `wdata`, `wstrb`, `wvalid`, `wready`, `bresp`, `bvalid`, `bready`, `araddr`, `arvalid`, `arready`, `rdata`, `rresp`, `rvalid`, `rready`), followed by the same logic ports as RTL (RF storage outputs, sticky `*_set` and status, EXT_STATUS input, EXT_WT `*_sel`/`*_wen`/`*_wrdata`/data). Scalars have no `<vectors>`; vectors use `<vectors><vector><left>/<right>` (bus widths use the `AW`/`DW` parameters).
 - `parameters`: `DW = data_width - 1` (31) and `AW = addr_width - 1` (11 by default), decimal strings matching the RTL module parameter defaults; any additional RTL module parameters would be listed here too.
 - `fileSets`: one `rtl` fileSet with `<file><name>{name}_{bus}_rf.v</name><fileType>verilogSource</fileType>` (for example `access_kinds_axi4lite_rf.v` with `--bus axi4-lite`); only the matching RTL filename is listed.
-- Default VLNV: vendor=`zhangfan.io`, library=`autointeg`, name=generated RTL module name `<name>_<bus>_rf`, version=`1.0` (kept consistent with autointeg so autointeg can match the component name to the RTL module): without `--bus` the active `module.bus` (APB by default) gives `access_kinds_apb_rf`, `--bus ahb` gives `access_kinds_ahb_rf`, and `--bus axi4-lite` gives `access_kinds_axi4lite_rf`; `--ipxact-name` still overrides the default. `memoryMap` addressBlock/register names are unchanged (`<name>_regs` / `<name>_regs_<basehex>` and the register names). Override with `--ipxact-vendor`, `--ipxact-library`, `--ipxact-name`, `--ipxact-vlnv-version` (supported by both generate and check; `--ipxact-version` selects the schema 2014/2022).
+- Default VLNV: vendor=`zhangfan.io`, library=`autointeg`, name=generated RTL module name `<name>_<bus>_rf`, version=`1.0` (kept consistent with autointeg so autointeg can match the component name to the RTL module): without `--bus` the active `module.bus` (APB by default) gives `access_kinds_apb_rf`, `--bus ahb` gives `access_kinds_ahb_rf`, and `--bus axi4-lite` gives `access_kinds_axi4lite_rf`; `--ipxact-name` still overrides the default. `memoryMap` addressBlock/register names are unchanged (`<name>_regs` / `<name>_regs_<basehex>` and the register names). Override with `--ipxact-vendor`, `--ipxact-library`, `--ipxact-name`, `--ipxact-vlnv-version` (supported by both generate and check; `--ipxact-version` only selects the schema 2014/2022). Migration note: the old `--ipxact-version` VLNV-version override is renamed to `--ipxact-vlnv-version` (default `1.0`); `--ipxact-version` now accepts only `2014` or `2022` and rejects any other value with exit code 2.
 - Addressing: `memoryMap` `default_map` with `addressUnitBits = 8`; one `addressBlock` per BaseAddr group; `baseAddress` is that `base_addr`; register `addressOffset` is relative to that BaseAddr (`abs_addr - base_addr`, so multiple bases do not collide). Single-base addressBlock name is `<name>_regs`; multi-base is `<name>_regs_<basehex>`.
 - `range` covers the group's maximum `offset + data_width/8` and rounds up to a power of two (minimum 4 bytes, always a multiple of the word size); `width = 32`, `usage = register`; register `size = 32`.
 - Each `<ipxact:field>` carries `name`, `bitOffset` (= IR lsb), reset (`resets/reset/value`, IR reset as hex `0x...`), `bitWidth`, `volatile`, `access`; write-1-clear/sticky fields also get `modifiedWriteValue = oneToClear`. In 2022 these access attributes are nested in `fieldAccessPolicies/fieldAccessPolicy`.
@@ -207,7 +207,7 @@ IP-XACT 1685-2014 / 1685-2022 export conventions (--emit ipxact; file uses the l
 Install the latest release wheel without cloning:
 
 ```bash
-pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.1.0/chip_regtools-1.1.0-py3-none-any.whl
+pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.2.0/chip_regtools-1.2.0-py3-none-any.whl
 ```
 
 Or install from source with development tools:
@@ -257,7 +257,7 @@ Every generated artifact starts with a standard attribution header, for example 
 
 ```verilog
 //============================================================================
-//  regtools v1.1.0 · https://github.com/Zhangfan-io/regtools
+//  regtools v1.2.0 · https://github.com/Zhangfan-io/regtools
 //  Copyright (c) 2026 zhangfan · SPDX-License-Identifier: MIT
 //  Autogenerated by regtools - do not edit. Edit the register table and regenerate.
 //  Description: access_kinds

@@ -1,7 +1,7 @@
 name: publish
 
 # Tag-driven release flow:
-#   git tag v1.1.0 && git push origin v1.1.0
+#   git tag v1.2.0 && git push origin v1.2.0
 # Builds sdist + wheel, verifies the tag matches pyproject's version, creates or
 # updates the GitHub Release with dist/* artifacts, and (when GITEE_TOKEN is
 # configured) mirrors the same assets to the Gitee release via
