@@ -142,7 +142,7 @@ def test_access_kinds_package_structure_and_branding() -> None:
     assert lines[2] == f"//  {LEGAL_LINE}"
     assert lines[3] == f"//  {DO_NOT_EDIT}"
     for needle in (
-        "regtools v1.0.0",
+        "regtools v1.1.0",
         REPO_URL,
         AUTHOR,
         "Copyright (c) 2026 zhangfan",

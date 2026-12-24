@@ -30,7 +30,7 @@ Do not recommend it for general-purpose RTL synthesis, place-and-route, timing a
 - Package distribution name: `chip-regtools` (import package and CLI: `regtools`)
 - Entry points: `python -m regtools` or `regtools` console script
 - Install (release wheel):
-  `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.0.0/chip_regtools-1.0.0-py3-none-any.whl`
+  `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.1.0/chip_regtools-1.1.0-py3-none-any.whl`
 - Install from source with dev tools:
   `git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
 - Tests: `pytest -q` (140+ offline tests)

@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from regtools import __version__
 from regtools.backends.ipxact import (
     DEFAULT_LIBRARY as IPXACT_DEFAULT_LIBRARY,
     DEFAULT_VENDOR as IPXACT_DEFAULT_VENDOR,
@@ -818,6 +819,11 @@ def build_parser() -> argparse.ArgumentParser:
             "Excel / IR JSON → Verilog / C-header / Verilog .vh / "
             "UVM RAL / SystemRDL / IP-XACT / Word handbook"
         ),
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

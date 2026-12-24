@@ -17,7 +17,7 @@ import os
 AUTHOR = os.getenv("REGTOOLS_AUTHOR", "zhangfan")
 REPO_URL = os.getenv("REGTOOLS_REPO_URL", "https://github.com/Zhangfan-io/regtools")
 PROJECT_NAME = "regtools"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 LICENSE_ID = "MIT"
 
 BANNER_LINE = f"{PROJECT_NAME} v{VERSION} \u00b7 {REPO_URL}"

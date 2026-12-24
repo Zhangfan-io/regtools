@@ -209,7 +209,7 @@ def test_access_kinds_ipxact_structure_vlnv_and_fields() -> None:
         BANNER_LINE,
         LEGAL_LINE,
         DO_NOT_EDIT,
-        "regtools v1.0.0",
+        "regtools v1.1.0",
         REPO_URL,
         AUTHOR,
         "Copyright (c) 2026 zhangfan",
