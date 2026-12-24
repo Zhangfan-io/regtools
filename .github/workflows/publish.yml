@@ -2,14 +2,10 @@ name: publish
 
 # Tag-driven release flow:
 #   git tag v1.1.0 && git push origin v1.1.0
-# Builds sdist + wheel, verifies the tag matches pyproject's version, creates or
-# updates the GitHub Release with dist/* and publishes to PyPI via trusted
-# publishing.
-#
-# First-time setup (maintainer, one time):
-#   1. PyPI -> Publishing -> add a trusted publisher for project "chip-regtools"
-#      with owner Zhangfan-io, repository regtools, workflow publish.yml.
-#   2. GitHub Actions has contents: write and id-token: write permissions below.
+# Builds sdist + wheel, verifies the tag matches pyproject's version, and
+# creates or updates the GitHub Release with dist/* artifacts.
+# PyPI publishing is intentionally not automatic; add a trusted-publisher job
+# only after the project has been configured on PyPI.
 on:
   push:
     tags:
@@ -17,7 +13,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   build-and-publish:
@@ -73,8 +68,3 @@ jobs:
             gh release create "$TAG" "${assets[@]}" \
               --title "regtools $TAG" --generate-notes
           fi
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/
