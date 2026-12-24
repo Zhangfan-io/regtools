@@ -1,6 +1,6 @@
 # regtools
 
-> 芯片寄存器代码生成器：Excel / IR JSON → Verilog RTL（APB / AHB-Lite）、C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package 与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
+> 芯片寄存器代码生成器：Excel / IR JSON → Verilog RTL（APB / AHB-Lite）、C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package、SystemRDL 2.0、IP-XACT 2014 memoryMap 与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
 
 标准引用：regtools（https://github.com/Zhangfan-io/regtools）· Copyright (c) 2026 zhangfan · MIT License。
 
@@ -13,6 +13,8 @@
 - 生成 CMSIS 风格 C 头文件（寄存器地址、位域掩码、`Get / Set / Clr` 辅助函数）；
 - 生成 Verilog `.vh` 全扇出端口宏；
 - 生成自包含的 UVM 1.2 RAL package（`*_ral_pkg.sv`：`uvm_reg` 类、`uvm_reg_block`、APB 与 AHB-Lite adapter）；
+- 导出 SystemRDL 2.0（`<name>.rdl`），供 systemrdl-compiler / PeakRDL 流程使用；
+- 导出 IP-XACT 1685-2014 component `memoryMaps`（`<name>.xml`），供 SoC 集成 / autointeg 流程使用；
 - 生成中文 Word 寄存器手册（寄存器一览、位域缩略图、字段明细表）；
 - 校验寄存器表：位域重叠、越界、Verilog 关键字、hex 地址格式，并定位到 Excel 源行；
 - 规范化 Excel 寄存器表：统一表头、列宽、行高与相邻寄存器隔行底色。
@@ -29,7 +31,7 @@
 - 安装（Release wheel，一行命令）：
   `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.0.0/chip_regtools-1.0.0-py3-none-any.whl`
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
-- 测试：`pytest -q`（89+ 个离线测试）
+- 测试：`pytest -q`（107+ 个离线测试）
 - Golden 校验：`python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
 ## 最小用法
@@ -38,10 +40,11 @@
 python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
+python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact,docx
 ```
 
-生成文件：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`。默认 `--emit` 为 `rtl,c-header,v-header,ral`，`docx` 需显式指定。
+生成文件：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`，以及可选 `<name>.rdl`（systemrdl）和 `<name>.xml`（ipxact）。默认 `--emit` 为 `rtl,c-header,v-header,ral`；`docx`、`systemrdl`、`ipxact` 需显式指定，不默认输出。
 
 ## UVM RAL 输出
 
@@ -50,6 +53,21 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - 字段映射（AccessType → UVM access / volatile / is_rand）：RF_RW → RW/0/1，RF_WO → WO/0/1，RF_W1C → W1C/0/1，RF_PULSE → WO/1/1，RF_STICKY → W1C/1/1，EXT_STATUS → RO/1/0，EXT_WT → RW/1/1。
 - Map rights：全 EXT_STATUS → RO；全 RF_WO/RF_PULSE → WO；其余 → RW。
 - 自带 bus item 与 adapter：`<name>_apb_bus_item` / `<name>_apb_adapter`、`<name>_ahb_bus_item` / `<name>_ahb_adapter`；`supports_byte_enable = 0`、`provides_responses = 0`，只做整 32 位字访问。
+
+## SystemRDL 输出
+
+- 文件名与顶层 addrmap 用小写模块名：`<name>.rdl`、`addrmap <name> { ... };`；字段语法 `field { ... } <FIELD>[msb:lsb];`，复位写 `reset = 0x...;`。
+- 地址：`@` 偏移相对父 addrmap。单 BaseAddr：顶层 addrmap 隐含基址 = 该 BaseAddr，寄存器偏移 = `abs_addr - BaseAddr`（IR `Register.offset`）。多 BaseAddr：顶层 addrmap 隐含基址 = 最小 BaseAddr；每个 BaseAddr 一个嵌套 addrmap，位置 = `BaseAddr - min_BaseAddr`；寄存器仍用相对偏移。与 RAL 相反（RAL `add_reg` 用绝对 `abs_addr`）。
+- 字段映射（AccessType → SystemRDL 2.0）：RF_RW → sw=rw, hw=r；RF_WO → sw=w, hw=r；RF_W1C → sw=rw, hw=r, onwrite=woclr；RF_PULSE → sw=w, hw=r, singlepulse=true；RF_STICKY → sw=rw, hw=rw, onwrite=woclr, precedence=hw；EXT_STATUS → sw=r, hw=rw；EXT_WT → sw=rw, hw=rw。SystemRDL 2.0 的 `sw` 没有 w1c/rw1c，写 1 清必须用 `onwrite = woclr`。
+- RF_PULSE/RF_STICKY/EXT_STATUS/EXT_WT 字段带注释说明近似语义；脉冲与硬件优先行为仍以 RTL 为准。输出已在本地用 systemrdl-compiler 校验。
+
+## IP-XACT 输出
+
+- 文件名 `<name>.xml`；根元素 `<ipxact:component>`，命名空间 `http://www.accellera.org/XMLSchema/IPXACT/1685-2014`，仅 memoryMaps（无 ports/busInterfaces/model/fileSets）。
+- 默认 VLNV：vendor `zhangfan.io`、library `autointeg`、name = 模块名、version `1.0`；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-version` 覆盖（generate 与 check）。
+- memoryMap `default_map`，`addressUnitBits = 8`；每个 BaseAddr 组一个 `addressBlock`，`baseAddress = base_addr`，寄存器 `addressOffset` 相对该 base，`range = next_power_of_two(max(offset + data_width/8))`（最小 4 字节），`width = 32`，`usage = register`。
+- 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：RF_RW → read-write/false/无；RF_WO → write-only/false/无；RF_W1C → read-write/false/oneToClear；RF_PULSE → write-only/true/无；RF_STICKY → read-write/true/oneToClear；EXT_STATUS → read-only/true/无；EXT_WT → read-write/true/无。
+- 寄存器 access：全 EXT_STATUS → read-only；全 RF_WO/RF_PULSE → write-only；其余 → read-write。输出已在本地用官方 Accellera IEEE 1685-2014 XSD 校验通过。
 
 ## Excel 输入约定
 

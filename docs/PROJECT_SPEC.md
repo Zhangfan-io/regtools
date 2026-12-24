@@ -3,7 +3,8 @@
 > **用途**：本文件是本项目的「完整理解」载体。新对话启动时优先阅读本文件；需求微调时优先改本文件，再改代码。  
 > **工程根目录**：`rfgen/`（外层旧 RegMake / SVG / Word COM 已移除，不在本工程范围内）。  
 > **版本语境**：可发布基线（Excel → IR → Verilog + C 头 + Verilog `.vh` + Word `.docx`）。  
-> **UVM RAL 增量**：`--emit` 新增 `ral` 且已加入默认集合，生成自包含 `*_ral_pkg.sv`（UVM 1.2）；地址、access 映射与 adapter 约定见 `README.md` 的「输出文件」一节。
+> **UVM RAL 增量**：`--emit` 新增 `ral` 且已加入默认集合，生成自包含 `*_ral_pkg.sv`（UVM 1.2）；地址、access 映射与 adapter 约定见 `README.md` 的「输出文件」一节。  
+> **SystemRDL / IP-XACT 增量**：`--emit` 新增 `systemrdl`（`<name>.rdl`）与 `ipxact`（`<name>.xml`），**不加入默认集合**；地址语义、access 映射、VLNV 与校验方式见 `README.md` 的「输出文件」一节。
 
 ---
 

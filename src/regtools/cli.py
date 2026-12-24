@@ -7,6 +7,12 @@ import json
 import sys
 from pathlib import Path
 
+from regtools.backends.ipxact import (
+    DEFAULT_LIBRARY as IPXACT_DEFAULT_LIBRARY,
+    DEFAULT_VENDOR as IPXACT_DEFAULT_VENDOR,
+    DEFAULT_VERSION as IPXACT_DEFAULT_VERSION,
+    IpxactVlnv,
+)
 from regtools.load import expand_inputs, load_module
 from regtools.models import BusType
 from regtools.validate import validate_report
@@ -21,10 +27,19 @@ def _parse_bus(value: str) -> BusType:
 
 def _parse_emit(value: str) -> set[str]:
     emit = {x.strip().lower() for x in value.split(",") if x.strip()}
-    allowed = {"rtl", "c-header", "v-header", "ral", "docx"}
+    allowed = {
+        "rtl",
+        "c-header",
+        "v-header",
+        "ral",
+        "systemrdl",
+        "ipxact",
+        "docx",
+    }
     if not emit:
         raise argparse.ArgumentTypeError(
-            "--emit is empty (use rtl, c-header, v-header, ral, and/or docx)"
+            "--emit is empty (use rtl, c-header, v-header, ral, "
+            "systemrdl, ipxact, and/or docx)"
         )
     unknown = emit - allowed
     if unknown:
@@ -147,12 +162,45 @@ def _cmd_dump_ir(args: argparse.Namespace) -> int:
     return 0
 
 
+def _ipxact_vlnv(args: argparse.Namespace) -> IpxactVlnv:
+    return IpxactVlnv(
+        vendor=args.ipxact_vendor,
+        library=args.ipxact_library,
+        name=args.ipxact_name,
+        version=args.ipxact_version,
+    )
+
+
+def _add_ipxact_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--ipxact-vendor",
+        default=IPXACT_DEFAULT_VENDOR,
+        help=f"IP-XACT VLNV vendor (default: {IPXACT_DEFAULT_VENDOR})",
+    )
+    p.add_argument(
+        "--ipxact-library",
+        default=IPXACT_DEFAULT_LIBRARY,
+        help=f"IP-XACT VLNV library (default: {IPXACT_DEFAULT_LIBRARY})",
+    )
+    p.add_argument(
+        "--ipxact-name",
+        default=None,
+        help="IP-XACT VLNV name (default: module name)",
+    )
+    p.add_argument(
+        "--ipxact-version",
+        default=IPXACT_DEFAULT_VERSION,
+        help=f"IP-XACT VLNV version (default: {IPXACT_DEFAULT_VERSION})",
+    )
+
+
 def _emit_files(
     module,
     out_dir: Path,
     emit: set[str],
     *,
     bus_override: BusType | None = None,
+    ipxact_vlnv: IpxactVlnv | None = None,
 ) -> list[Path]:
     from regtools.backends.c_header import generate_c_header, header_filename
     from regtools.backends.rtl import (
@@ -183,6 +231,18 @@ def _emit_files(
         path = out_dir / ral_filename(module)
         path.write_text(generate_ral(module), encoding="utf-8")
         wrote.append(path)
+    if "systemrdl" in emit:
+        from regtools.backends.systemrdl import generate_systemrdl, rdl_filename
+
+        path = out_dir / rdl_filename(module)
+        path.write_text(generate_systemrdl(module), encoding="utf-8")
+        wrote.append(path)
+    if "ipxact" in emit:
+        from regtools.backends.ipxact import generate_ipxact, ipxact_filename
+
+        path = out_dir / ipxact_filename(module)
+        path.write_text(generate_ipxact(module, vlnv=ipxact_vlnv), encoding="utf-8")
+        wrote.append(path)
     if "docx" in emit:
         from regtools.backends.docx import docx_filename, generate_docx
 
@@ -197,8 +257,10 @@ def _planned_basenames(
     *,
     bus_override: BusType | None = None,
 ) -> list[str]:
+    from regtools.backends.ipxact import ipxact_filename
     from regtools.backends.ral import ral_filename
     from regtools.backends.rtl import rtl_modules_for_emit, verilog_filename
+    from regtools.backends.systemrdl import rdl_filename
 
     names: list[str] = []
     if "rtl" in emit:
@@ -211,6 +273,10 @@ def _planned_basenames(
         names.append(f"{module.name.lower()}_rf.vh")
     if "ral" in emit:
         names.append(ral_filename(module))
+    if "systemrdl" in emit:
+        names.append(rdl_filename(module))
+    if "ipxact" in emit:
+        names.append(ipxact_filename(module))
     if "docx" in emit:
         names.append(f"{module.name.lower()}_regs.docx")
     return names
@@ -236,6 +302,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     out_root = Path(args.out)
     out_root.mkdir(parents=True, exist_ok=True)
     emit = args.emit
+    ipxact_vlnv = _ipxact_vlnv(args)
     exit_code = 0
     claimed: dict[str, str] = {}  # "stem/basename" → first input path
 
@@ -269,7 +336,13 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             claimed[b] = str(path)
 
         module_out.mkdir(parents=True, exist_ok=True)
-        for p in _emit_files(module, module_out, emit, bus_override=args.bus):
+        for p in _emit_files(
+            module,
+            module_out,
+            emit,
+            bus_override=args.bus,
+            ipxact_vlnv=ipxact_vlnv,
+        ):
             print(f"Wrote {p}")
 
     return exit_code
@@ -291,6 +364,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         return 1
 
     emit = args.emit
+    ipxact_vlnv = _ipxact_vlnv(args)
     exit_code = 0
     diffs = 0
     claimed: dict[str, str] = {}
@@ -324,7 +398,11 @@ def _cmd_check(args: argparse.Namespace) -> int:
                 claimed[b] = str(path)
 
             generated = _emit_files(
-                module, tmp_dir, emit, bus_override=args.bus
+                module,
+                tmp_dir,
+                emit,
+                bus_override=args.bus,
+                ipxact_vlnv=ipxact_vlnv,
             )
             for gen_path in generated:
                 gold_path = golden_dir / gen_path.name
@@ -505,7 +583,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="regtools",
         description=(
             "Excel / IR JSON → Verilog / C-header / Verilog .vh / "
-            "UVM RAL / Word handbook"
+            "UVM RAL / SystemRDL / IP-XACT / Word handbook"
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -565,7 +643,7 @@ def build_parser() -> argparse.ArgumentParser:
         "generate",
         help=(
             "generate Verilog, C header, Verilog .vh, UVM RAL, "
-            "and/or Word handbook"
+            "SystemRDL, IP-XACT, and/or Word handbook"
         ),
     )
     add_common(p_gen)
@@ -575,10 +653,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=_parse_emit,
         default=_parse_emit("rtl,c-header,v-header,ral"),
         help=(
-            "comma list: rtl,c-header,v-header,ral,docx "
+            "comma list: rtl,c-header,v-header,ral,systemrdl,ipxact,docx "
             "(default: rtl,c-header,v-header,ral)"
         ),
     )
+    _add_ipxact_options(p_gen)
     p_gen.set_defaults(func=_cmd_generate)
 
     p_check = sub.add_parser(
@@ -591,7 +670,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help=(
             "directory of expected *_apb_rf.v / *_ahb_rf.v / *_regs.h / "
-            "*_rf.vh / *_ral_pkg.sv [/ *_regs.docx]"
+            "*_rf.vh / *_ral_pkg.sv / *.rdl / *.xml [/ *_regs.docx]"
         ),
     )
     p_check.add_argument(
@@ -599,10 +678,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=_parse_emit,
         default=_parse_emit("rtl,c-header,v-header,ral"),
         help=(
-            "comma list: rtl,c-header,v-header,ral,docx "
+            "comma list: rtl,c-header,v-header,ral,systemrdl,ipxact,docx "
             "(default: rtl,c-header,v-header,ral)"
         ),
     )
+    _add_ipxact_options(p_check)
     p_check.set_defaults(func=_cmd_check)
 
     p_tpl = sub.add_parser(

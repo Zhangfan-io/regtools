@@ -1,6 +1,6 @@
 # regtools
 
-A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros, a UVM 1.2 RAL register model (SystemVerilog package) and a Word register handbook for MCU, SoC and IP peripheral development.
+A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros, a UVM 1.2 RAL register model (SystemVerilog package), SystemRDL 2.0 export (.rdl), IP-XACT 2014 memoryMap (.xml) and a Word register handbook for MCU, SoC and IP peripheral development.
 
 [简体中文](README.md) | English
 
@@ -15,14 +15,15 @@ A chip register code generator. It reads an Excel register table or an IR JSON f
 
 ## What it does
 
-regtools treats the register table as the single source of truth. Excel definitions are validated and normalized into a Module IR, and RTL, firmware headers, port macros and documentation are all generated from that one IR.
+regtools treats the register table as the single source of truth. Excel definitions are validated and normalized into a Module IR, and RTL, firmware headers, port macros, verification models, SystemRDL/IP-XACT and documentation are all generated from that one IR.
 
 - Detects overlapping bit ranges, out-of-range fields, Verilog keywords and malformed hex addresses before generation, pointing back to the source Excel row.
 - Generates both APB and AHB-Lite register files by default; use --bus to generate one bus only.
 - Generates a self-contained UVM 1.2 RAL package by default: one uvm_reg per register, one uvm_reg_block, plus APB and AHB-Lite adapters, so verification environments do not need a hand-written register model.
+- Optionally exports SystemRDL 2.0 (--emit systemrdl, `<name>.rdl`) and IP-XACT 1685-2014 component/memoryMap (--emit ipxact, `<name>.xml`); neither is in the default emit set, so default output does not grow.
 - Supports seven AccessType values: read/write, write-only, write-1-clear, pulse, sticky, external status and write-through.
 - Every generated file starts with the project version, repository URL, copyright and SPDX license identifier.
-- Ships 89 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
+- Ships 107 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
 
 It does not do RTL synthesis, place and route, static timing or CPU simulation. Use it alongside Verilator, Icarus Verilog, cocotb, Yosys or Renode for those stages.
 
@@ -71,12 +72,14 @@ See [docs/ACCESS_TYPES.md](https://github.com/Zhangfan-io/regtools/blob/main/doc
 
 ## Output files
 
-A default run generates five kinds of files (--emit rtl,c-header,v-header,ral); add --emit docx to also generate the Word handbook. For examples/access_kinds.ir.json, results go to out/access_kinds/:
+A default run generates five kinds of files (--emit rtl,c-header,v-header,ral); --emit docx, --emit systemrdl and --emit ipxact additionally generate the Word handbook, SystemRDL 2.0 and IP-XACT 2014 (the latter two are opt-in and not in the default emit set). For examples/access_kinds.ir.json, results go to out/access_kinds/:
 
 - access_kinds_apb_rf.v and access_kinds_ahb_rf.v: APB and AHB-Lite register-file RTL.
 - access_kinds_regs.h: C header with base address, offsets, absolute addresses, field masks and Get / Set / Clr helpers.
 - access_kinds_rf.vh: Verilog macro header with declare, input, output, ports, connect and tieoff macros for full-fanout ports.
 - access_kinds_ral_pkg.sv: self-contained UVM 1.2 RAL package.
+- access_kinds.rdl (--emit systemrdl): SystemRDL 2.0 source with top-level addrmap access_kinds.
+- access_kinds.xml (--emit ipxact): IP-XACT 1685-2014 component with only memoryMap default_map.
 - access_kinds_regs.docx (--emit docx): Chinese Word register handbook with a register overview, bitfield maps and field detail tables.
 
 RAL package conventions (file `<name>_ral_pkg.sv`, package `<name>_ral_pkg` and block `<name>_reg_block` use the lowercased module name; register classes `<REG>_reg` and member names preserve the IR register/field spelling):
@@ -106,6 +109,40 @@ regmodel.default_map.set_sequencer(sequencer, adapter);
 regmodel.default_map.set_auto_predict(1);
 ```
 
+SystemRDL 2.0 export conventions (--emit systemrdl; file and top-level addrmap use the lowercased module name `<name>.rdl` / `addrmap <name>`):
+
+- Syntax: fields use `field { ... } <FIELD>[msb:lsb];`, with the exact bit position from `[msb:lsb]` (in SystemRDL the `= value` after a field instance is the reset value, not lsb; this tool emits reset via `reset = 0x...;`); registers use `reg { regwidth = 32; ... } <REG> @ 0x<offset>;`.
+- Addressing: SystemRDL `@` is always a byte offset relative to the parent addrmap. With one BaseAddr, the top `addrmap <name>` has that BaseAddr as its implied base and registers use `abs_addr - BaseAddr` (IR `Register.offset`); with multiple BaseAddr values, the top addrmap's implied base is the minimum BaseAddr, each BaseAddr gets a nested addrmap (instance `base_<hex>`) placed at `BaseAddr - min_BaseAddr`, and registers inside use offsets relative to their own BaseAddr. A top-level SystemRDL addrmap has no built-in base property; instantiate it at the BaseAddr recorded in the file header (min BaseAddr for multi-base) to recover absolute addresses.
+- Difference from RAL: RAL `add_reg` uses absolute `abs_addr`; RDL `@` is a relative offset (same idea as the C header `OFFSET`); RTL low-bit `decode_addr` is only the hardware select.
+- Field property mapping (AccessType -> SystemRDL 2.0 properties):
+  - RF_RW -> `sw = rw; hw = r;`
+  - RF_WO -> `sw = w; hw = r;`
+  - RF_W1C -> `sw = rw; hw = r; onwrite = woclr;` (SystemRDL 2.0 sw is na/r/w/rw/rw1/w1 and has no w1c/rw1c; write-1-to-clear is expressed by onwrite=woclr)
+  - RF_PULSE -> `sw = w; hw = r; singlepulse = true;` (write triggers a single-cycle pulse, reads return 0)
+  - RF_STICKY -> `sw = rw; hw = rw; onwrite = woclr; precedence = hw;` (hardware can set it and wins same-cycle contention)
+  - EXT_STATUS -> `sw = r; hw = rw;` (external status, software read-only, hardware read/write)
+  - EXT_WT -> `sw = rw; hw = rw;` (write-through value lives outside and hardware can update it; SystemRDL has no RF ownership field, so this is modeled as RW with hardware update)
+  - Generated RF_PULSE, RF_STICKY, EXT_STATUS and EXT_WT fields carry leading `//` comments describing the approximation/external semantics; pulse and hardware-priority behavior remain defined by RTL.
+- Output parses with systemrdl-compiler / PeakRDL; repository tests do not depend on systemrdl-compiler and only assert structure.
+
+IP-XACT 2014 export conventions (--emit ipxact; file uses the lowercased module name `<name>.xml`):
+
+- Pure register export: only `<ipxact:component>` `memoryMaps` are generated, with one `memoryMap` `default_map` and `addressUnitBits = 8`; no busInterfaces, ports, model, fileSets or other physical/RTL file sets.
+- Default VLNV: vendor=`zhangfan.io`, library=`autointeg`, name=module name, version=`1.0` (kept consistent with autointeg); override with `--ipxact-vendor`, `--ipxact-library`, `--ipxact-name`, `--ipxact-version` (supported by both generate and check).
+- Addressing: one `addressBlock` per BaseAddr group; `baseAddress` is that `base_addr`; register `addressOffset` is relative to that BaseAddr (`abs_addr - base_addr`, so multiple bases do not collide). Single-base addressBlock name is `<name>_regs`; multi-base is `<name>_regs_<basehex>`.
+- `range` covers the group's maximum `offset + data_width/8` and rounds up to a power of two (minimum 4 bytes, always a multiple of the word size); `width = 32`, `usage = register`; register `size = 32`.
+- Each `<ipxact:field>` carries `name`, `bitOffset` (= IR lsb), `resets/reset/value` (IR reset as hex `0x...`), `bitWidth`, `volatile`, `access`; write-1-clear/sticky fields also get `modifiedWriteValue = oneToClear`.
+- Field mapping (AccessType -> IP-XACT access / volatile / modifiedWriteValue):
+  - RF_RW -> read-write / false / none
+  - RF_WO -> write-only / false / none
+  - RF_W1C -> read-write / false / oneToClear
+  - RF_PULSE -> write-only / true / none (1685-2014 has no singlepulse enum; approximated by write-only + volatile)
+  - RF_STICKY -> read-write / true / oneToClear (same-cycle hardware set priority is not expressible in the schema)
+  - EXT_STATUS -> read-only / true / none
+  - EXT_WT -> read-write / true / none (write-through external value is not expressible in the schema)
+- Register access: all fields EXT_STATUS -> read-only; all fields RF_WO/RF_PULSE -> write-only; otherwise (including W1C/sticky) -> read-write.
+- Output was validated during development against the official Accellera IEEE 1685-2014 XSD; repository tests only assert XML structure and fields and need neither network nor XSD files.
+
 ![Generated Verilog file header and register RTL](https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/generated-rtl-preview.png)
 
 ![Generated Word register handbook](https://raw.githubusercontent.com/Zhangfan-io/regtools/main/docs/images/handbook-preview.png)
@@ -134,15 +171,16 @@ Three commands to try it:
 python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
+python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
 ```
 
-Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook.
+Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, and --emit systemrdl,ipxact adds .rdl and .xml.
 
 Generate everything from Excel:
 
 ```bash
 python -m regtools init-template -o my_regs.xlsx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact,docx
 ```
 
 On Windows you can also put Excel files into the excel/ folder and double-click run_all.bat. Results go to out/<sheet-name>/.
@@ -150,9 +188,9 @@ On Windows you can also put Excel files into the excel/ folder and double-click 
 ## CLI
 
 - validate: parse and validate Excel or IR JSON; --format text or json.
-- generate: emit RTL, C header, .vh macros, UVM RAL package and Word handbook; supports --emit (rtl, c-header, v-header, ral, docx; default rtl,c-header,v-header,ral), --bus, --addr-width and --name.
+- generate: emit RTL, C header, .vh macros, UVM RAL package, SystemRDL 2.0 (.rdl), IP-XACT 2014 (.xml) and Word handbook; supports --emit (rtl, c-header, v-header, ral, systemrdl, ipxact, docx; default rtl,c-header,v-header,ral), --bus, --addr-width, --name and IP-XACT VLNV overrides --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version.
 - dump-ir: write the normalized IR JSON.
-- check: regenerate and diff every file against a --golden directory.
+- check: regenerate and diff every file against a --golden directory; supports the same --emit and IP-XACT VLNV options as generate (default golden comparison is rtl,c-header,v-header,ral).
 - init-template: write a starter Excel workbook with the column contract.
 - normalize: standardize Excel headers, column widths, row heights and alternating register tint; uppercases register and field names.
 
@@ -179,7 +217,7 @@ pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
 ```
 
-All 89 tests run offline with no network access. GitHub Actions runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison on every push.
+All 107 tests run offline with no network access. GitHub Actions runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison on every push.
 
 ## Documentation
 

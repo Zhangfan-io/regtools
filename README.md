@@ -1,6 +1,6 @@
 # regtools
 
-芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏、UVM 1.2 RAL 寄存器模型（SystemVerilog package）和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
+芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏、UVM 1.2 RAL 寄存器模型（SystemVerilog package）、SystemRDL 2.0 导出（.rdl）、IP-XACT 2014 memoryMap（.xml）和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
 
 简体中文 | [English](README.en.md)
 
@@ -15,14 +15,15 @@
 
 ## 做什么
 
-regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经过校验与规范化，生成统一的 Module IR，再从同一份 IR 输出 RTL、软件头文件、端口宏和手册，避免多份文件手工同步。
+regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经过校验与规范化，生成统一的 Module IR，再从同一份 IR 输出 RTL、软件头文件、端口宏、验证模型、SystemRDL/IP-XACT 和手册，避免多份文件手工同步。
 
 - 生成前校验位域重叠、越界、Verilog 关键字和 hex 地址格式，错误会定位到 Excel 源行。
 - 默认同时生成 APB 与 AHB-Lite 两种寄存器文件，也可以用 --bus 只生成一种。
 - 默认生成自包含的 UVM 1.2 RAL package：每个寄存器一个 uvm_reg、一个 uvm_reg_block，并自带 APB 与 AHB-Lite adapter，验证环境无需手写寄存器模型。
+- 可选导出 SystemRDL 2.0（--emit systemrdl，生成 `<name>.rdl`）与 IP-XACT 1685-2014 component/memoryMap（--emit ipxact，生成 `<name>.xml`）；两者不加入默认 emit，避免默认输出膨胀。
 - 支持七种 AccessType：普通读写、只写、写 1 清、单周期脉冲、sticky、外部状态与写透传。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 89 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
+- 自带 107 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
@@ -71,12 +72,14 @@ Excel 里只填下面七个名称，不接受别名；R/W、W1C 这类短标签�
 
 ## 输出文件
 
-默认一次生成五类文件（--emit rtl,c-header,v-header,ral）；加 --emit docx 额外生成 Word 手册。以 examples/access_kinds.ir.json 为例，输出位于 out/access_kinds/：
+默认一次生成五类文件（--emit rtl,c-header,v-header,ral）；--emit docx、--emit systemrdl、--emit ipxact 分别额外生成 Word 手册、SystemRDL 2.0 与 IP-XACT 2014（后两者不加入默认 emit）。以 examples/access_kinds.ir.json 为例，输出位于 out/access_kinds/：
 
 - access_kinds_apb_rf.v、access_kinds_ahb_rf.v：APB 与 AHB-Lite 寄存器文件 RTL。
 - access_kinds_regs.h：C 头文件，包含基址、偏移、绝对地址、位域掩码以及 Get / Set / Clr 辅助函数。
 - access_kinds_rf.vh：Verilog 宏头，提供 declare、input、output、ports、connect、tieoff 等全扇出端口宏。
 - access_kinds_ral_pkg.sv：自包含 UVM 1.2 RAL package。
+- access_kinds.rdl（--emit systemrdl）：SystemRDL 2.0 源文件，顶层 addrmap access_kinds。
+- access_kinds.xml（--emit ipxact）：IP-XACT 1685-2014 component，仅含 memoryMap default_map。
 - access_kinds_regs.docx（--emit docx）：中文 Word 寄存器手册，包含寄存器一览、位域缩略图和字段明细表。
 
 RAL package 约定（文件名 `<name>_ral_pkg.sv`、package `<name>_ral_pkg` 与 block `<name>_reg_block` 使用小写模块名；寄存器类 `<REG>_reg` 与成员名保留 IR 中的寄存器/字段拼写）：
@@ -106,6 +109,40 @@ regmodel.default_map.set_sequencer(sequencer, adapter);
 regmodel.default_map.set_auto_predict(1);
 ```
 
+SystemRDL 2.0 导出约定（--emit systemrdl，文件名与顶层 addrmap 名使用小写模块名 `<name>.rdl` / `addrmap <name>`）：
+
+- 语法：字段用 `field { ... } <FIELD>[msb:lsb];`，位域位置由 `[msb:lsb]` 精确给出（SystemRDL 里字段实例后的 `= value` 是复位值，不是 lsb；本工具把复位写成 `reset = 0x...;`）；寄存器用 `reg { regwidth = 32; ... } <REG> @ 0x<offset>;`。
+- 地址约定：SystemRDL 的 `@` 永远是相对父 addrmap 的字节偏移。单 BaseAddr 时顶层 `addrmap <name>` 的隐含基址就是该 BaseAddr，寄存器偏移为 `abs_addr - BaseAddr`（即 IR 的 `Register.offset`）；多 BaseAddr 时顶层 addrmap 隐含基址为最小 BaseAddr，每个 BaseAddr 生成一个嵌套 addrmap（实例名 `base_<hex>`，位置为 `BaseAddr - min_BaseAddr`），寄存器在其内部仍用相对该 BaseAddr 的偏移。SystemRDL 顶层 addrmap 没有内建 base 属性；集成时把顶层 addrmap 放到文件头记录的 BaseAddr（多 Base 为 min BaseAddr）即可得到绝对地址。
+- 与 RAL 的差异：RAL 的 `add_reg` 直接写绝对地址 `abs_addr`；RDL 的 `@` 是相对偏移（与 C 头 `OFFSET` 同源）；RTL 的低位 `decode_addr` 只用于硬件选通，不用于 RDL。
+- 字段属性映射（AccessType → SystemRDL 2.0 属性）：
+  - RF_RW → `sw = rw; hw = r;`
+  - RF_WO → `sw = w; hw = r;`
+  - RF_W1C → `sw = rw; hw = r; onwrite = woclr;`（SystemRDL 2.0 的 sw 枚举是 na/r/w/rw/rw1/w1，没有 w1c/rw1c；写 1 清必须用 onwrite=woclr 表达）
+  - RF_PULSE → `sw = w; hw = r; singlepulse = true;`（写触发单周期脉冲，读回 0）
+  - RF_STICKY → `sw = rw; hw = rw; onwrite = woclr; precedence = hw;`（硬件可置位，且同周期硬件优先）
+  - EXT_STATUS → `sw = r; hw = rw;`（外部状态，软件只读、硬件可读写）
+  - EXT_WT → `sw = rw; hw = rw;`（写透传值在外部可被硬件改写；SystemRDL 无 RF 所有权字段，按读写且硬件可更新近似）
+  - RF_PULSE、RF_STICKY、EXT_STATUS、EXT_WT 的生成字段上方带 `//` 注释说明近似/外部语义；脉冲与硬件优先行为仍以 RTL 为准。
+- 生成结果可用 systemrdl-compiler / PeakRDL 解析；仓库测试不依赖 systemrdl-compiler，只做结构断言。
+
+IP-XACT 2014 导出约定（--emit ipxact，文件名使用小写模块名 `<name>.xml`）：
+
+- 纯寄存器导出：只生成 `<ipxact:component>` 的 `memoryMaps`，包含一个 `memoryMap` `default_map` 和 `addressUnitBits = 8`；不生成 busInterfaces、ports、model、fileSets 等物理端口或 RTL 文件集。
+- VLNV 默认 vendor=`zhangfan.io`、library=`autointeg`、name=模块名、version=`1.0`，便于与 autointeg 闭环；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-version` 覆盖（generate 与 check 都支持）。
+- 地址约定：`addressBlock` 按 IR 的 BaseAddr 分组，每个 BaseAddr 一个 addressBlock；`baseAddress` 直接写该 `base_addr`，寄存器 `addressOffset` 为相对该 BaseAddr 的偏移（`abs_addr - base_addr`，多 Base 不会冲突）。单 Base 的 addressBlock 名为 `<name>_regs`，多 Base 为 `<name>_regs_<basehex>`。
+- `range` 覆盖该组最大 `offset + data_width/8` 并向上取到 2 的幂（最小 4 字节，必为 word 的整数倍），`width = 32`，`usage = register`；寄存器 `size = 32`。
+- 字段在 `<ipxact:field>` 中给出 `name`、`bitOffset`（= IR lsb）、`resets/reset/value`（IR reset 的十六进制值 `0x...`）、`bitWidth`、`volatile`、`access`；写 1 清/粘滞字段额外给 `modifiedWriteValue = oneToClear`。
+- 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：
+  - RF_RW → read-write / false / 无
+  - RF_WO → write-only / false / 无
+  - RF_W1C → read-write / false / oneToClear
+  - RF_PULSE → write-only / true / 无（1685-2014 无 singlepulse 枚举，用 write-only + volatile 近似）
+  - RF_STICKY → read-write / true / oneToClear（同周期硬件置位优先不在 schema 表达）
+  - EXT_STATUS → read-only / true / 无
+  - EXT_WT → read-write / true / 无（写透传外部值不在 schema 表达）
+- 寄存器 access：全部字段为 EXT_STATUS → read-only；全部字段为 RF_WO/RF_PULSE → write-only；其余（含 W1C/sticky）→ read-write。
+- 生成结果在开发时用官方 Accellera IEEE 1685-2014 XSD 校验通过；仓库测试只做 XML 结构与字段断言，不依赖网络或 XSD 文件。
+
 ![生成的 Verilog 文件头与寄存器 RTL](docs/images/generated-rtl-preview.zh-CN.png)
 
 ![生成的 Word 寄存器手册](docs/images/handbook-preview.png)
@@ -134,15 +171,16 @@ pip install -e ".[dev]"
 python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
+python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
 ```
 
-生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 还会生成手册。
+生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 生成手册，加 --emit systemrdl,ipxact 生成 .rdl 与 .xml。
 
 从 Excel 生成全套：
 
 ```bash
 python -m regtools init-template -o my_regs.xlsx
-python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,docx
+python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact,docx
 ```
 
 Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat，结果输出到 out/<表名>/。
@@ -150,9 +188,9 @@ Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat
 ## 命令行
 
 - validate：解析并校验 Excel 或 IR JSON，可用 --format text 或 json 输出。
-- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package 和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、docx；默认 rtl,c-header,v-header,ral）、--bus、--addr-width 和 --name。
+- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package、SystemRDL 2.0（.rdl）、IP-XACT 2014（.xml）和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、systemrdl、ipxact、docx；默认 rtl,c-header,v-header,ral）、--bus、--addr-width、--name 以及 IP-XACT VLNV 覆盖选项 --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version。
 - dump-ir：写出规范化后的 IR JSON。
-- check：重新生成并与 --golden 目录逐文件对比。
+- check：重新生成并与 --golden 目录逐文件对比，支持与 generate 相同的 --emit 与 IP-XACT VLNV 选项（golden 默认只比对 rtl,c-header,v-header,ral）。
 - init-template：写出带列契约的起步 Excel。
 - normalize：统一 Excel 表头、列宽、行高和隔行底色，并强制寄存器名、字段名大写。
 
@@ -179,7 +217,7 @@ pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
 ```
 
-89 个测试全部离线运行，不访问外网。GitHub Actions 每次 push 会运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比。
+107 个测试全部离线运行，不访问外网。GitHub Actions 每次 push 会运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比。
 
 ## 文档
 

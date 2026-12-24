@@ -1,0 +1,56 @@
+//============================================================================
+//  {{ banner_line }}
+//  {{ legal_line }}
+//  {{ do_not_edit }}
+//  Description: {{ description }}
+//  Bus: {{ bus }}
+//  SystemRDL 2.0: {{ filename }}
+{% if multi_base %}
+//  Addressing: {{ base_count }} BaseAddr groups; top addrmap '{{ addrmap_name }}' implied base = min BaseAddr {{ top_base_hex }};
+//  nested addrmaps are placed at (BaseAddr - min BaseAddr); registers use offsets relative to their BaseAddr.
+{% else %}
+//  Addressing: addrmap '{{ addrmap_name }}' implied base = BaseAddr {{ top_base_hex }};
+//  register @ offsets are relative to this BaseAddr (IR Register.offset, not absolute).
+{% endif %}
+//  Field placement: NAME[msb:lsb] (SystemRDL 2.0); reset is the field reset property.
+//============================================================================
+{% macro render_register(reg, indent) %}
+{{ indent }}reg {
+{{ indent }}    regwidth = {{ data_width }};
+{% for field in reg.fields %}
+{% if field.comment %}
+{{ indent }}    // {{ field.comment }}
+{% endif %}
+{{ indent }}    field {
+{{ indent }}        sw = {{ field.sw }};
+{{ indent }}        hw = {{ field.hw }};
+{% if field.onwrite %}
+{{ indent }}        onwrite = {{ field.onwrite }};
+{% endif %}
+{% if field.precedence %}
+{{ indent }}        precedence = {{ field.precedence }};
+{% endif %}
+{% if field.singlepulse %}
+{{ indent }}        singlepulse = true;
+{% endif %}
+{{ indent }}        reset = {{ field.reset }};
+{{ indent }}    } {{ field.name }}[{{ field.msb }}:{{ field.lsb }}];
+{% endfor %}
+{{ indent }}} {{ reg.name }} @ {{ reg.offset_lit }};
+{% endmacro %}
+addrmap {{ addrmap_name }} {
+{% if multi_base %}
+{% for group in groups %}
+    // BaseAddr {{ group.base_addr_lit }} (offset {{ group.offset_lit }} from top addrmap base)
+    addrmap {
+{% for reg in group.registers %}
+{{ render_register(reg, "        ") }}
+{% endfor %}
+    } {{ group.inst_name }} @ {{ group.offset_lit }};
+{% endfor %}
+{% else %}
+{% for reg in flat_registers %}
+{{ render_register(reg, "    ") }}
+{% endfor %}
+{% endif %}
+};
