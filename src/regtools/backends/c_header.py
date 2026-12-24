@@ -95,6 +95,11 @@ def generate_c_header(module: Module) -> str:
             "/* AHB-Lite: HTRANS[1] required; byte enables from HSIZE/HADDR; "
             "HBURST ignored; HRESP always OKAY. */"
         )
+    elif module.bus.value == "axi4lite":
+        lines.append(
+            "/* AXI4-Lite: 32-bit word-aligned decode; AW/W independent order; "
+            "WSTRB byte lanes; BRESP/RRESP always OKAY. */"
+        )
     if any(r.has_ext_wt for r in module.registers):
         lines.append(
             "/* HW integration: EXT_WT fields use *_wen for write strobe "

@@ -1,6 +1,6 @@
 # regtools
 
-A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros, a UVM 1.2 RAL register model (SystemVerilog package), SystemRDL 2.0 export (.rdl), IP-XACT 2014 memoryMap (.xml) and a Word register handbook for MCU, SoC and IP peripheral development.
+A chip register code generator. It reads an Excel register table or an IR JSON file and produces APB / AHB-Lite / AXI4-Lite Verilog RTL, a CMSIS-style C header, Verilog .vh port macros, a UVM 1.2 RAL register model (SystemVerilog package), SystemRDL 2.0 export (.rdl), IP-XACT 2014 memoryMap (.xml) and a Word register handbook for MCU, SoC and IP peripheral development.
 
 [简体中文](README.md) | English
 
@@ -20,14 +20,14 @@ Gitee mirror (placeholder): [gitee.com/asouthpark/regtools](https://gitee.com/as
 regtools treats the register table as the single source of truth. Excel definitions are validated and normalized into a Module IR, and RTL, firmware headers, port macros, verification models, SystemRDL/IP-XACT and documentation are all generated from that one IR.
 
 - Detects overlapping bit ranges, out-of-range fields, Verilog keywords and malformed hex addresses before generation, pointing back to the source Excel row.
-- Generates both APB and AHB-Lite register files by default; use --bus to generate one bus only.
-- Generates a self-contained UVM 1.2 RAL package by default: one uvm_reg per register, one uvm_reg_block, plus APB and AHB-Lite adapters, so verification environments do not need a hand-written register model.
+- Generates both APB and AHB-Lite register files by default (default output unchanged); use `--bus axi4-lite` (aliases: `axi4lite`, `axil`) to emit only `<name>_axi4lite_rf.v` (AXI4-Lite).
+- Generates a self-contained UVM 1.2 RAL package by default: one uvm_reg per register, one uvm_reg_block, plus fixed APB, AHB-Lite and AXI4-Lite adapters, so verification environments do not need a hand-written register model.
 - Optionally exports SystemRDL 2.0 (--emit systemrdl, `<name>.rdl`) and IP-XACT 1685-2014 component/memoryMap (--emit ipxact, `<name>.xml`); neither is in the default emit set, so default output does not grow.
 - Supports seven AccessType values: read/write, write-only, write-1-clear, pulse, sticky, external status and write-through.
 - Supports single-table `regs` workbooks and multi-block workbooks (`readme` with BLOCK/OFFSET/RANGE + one sheet per block); one run generates all artifacts for every block and rejects overlapping block address ranges.
 - Supports homogeneous register arrays: optional Excel columns `Count`/`Stride` plus `{n}` in `RegsName` expand in the front end into plain `NAME0..NAME{N-1}` registers, so RTL/C/RAL/SystemRDL/IP-XACT and every other backend work unchanged.
 - Every generated file starts with the project version, repository URL, copyright and SPDX license identifier.
-- Ships 140 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
+- Ships 151 offline tests and golden snapshots plus 14 cocotb RTL smoke tests (APB, AHB-Lite and AXI4-Lite); GitHub Actions checks validation, generation, snapshots and simulation on every push.
 
 It does not do RTL synthesis, place and route, static timing or CPU simulation. Use it alongside Verilator, Icarus Verilog, cocotb, Yosys or Renode for those stages.
 
@@ -115,13 +115,21 @@ See [docs/ACCESS_TYPES.md](https://github.com/Zhangfan-io/regtools/blob/main/doc
 
 A default run generates five kinds of files (--emit rtl,c-header,v-header,ral); --emit docx, --emit systemrdl and --emit ipxact additionally generate the Word handbook, SystemRDL 2.0 and IP-XACT 2014 (the latter two are opt-in and not in the default emit set). For examples/access_kinds.ir.json, results go to out/access_kinds/:
 
-- access_kinds_apb_rf.v and access_kinds_ahb_rf.v: APB and AHB-Lite register-file RTL.
+- access_kinds_apb_rf.v and access_kinds_ahb_rf.v: APB and AHB-Lite register-file RTL (default). AXI4-Lite is opt-in: `--bus axi4-lite` (aliases `axi4lite`, `axil`) emits only `<name>_axi4lite_rf.v`.
 - access_kinds_regs.h: C header with base address, offsets, absolute addresses, field masks and Get / Set / Clr helpers.
 - access_kinds_rf.vh: Verilog macro header with declare, input, output, ports, connect and tieoff macros for full-fanout ports.
 - access_kinds_ral_pkg.sv: self-contained UVM 1.2 RAL package.
 - access_kinds.rdl (--emit systemrdl): SystemRDL 2.0 source with top-level addrmap access_kinds.
 - access_kinds.xml (--emit ipxact): IP-XACT 1685-2014 component with only memoryMap default_map.
 - access_kinds_regs.docx (--emit docx): Chinese Word register handbook with a register overview, bitfield maps and field detail tables.
+
+### AXI4-Lite register-file RTL
+
+- File/module name: `<name>_axi4lite_rf.v` / `<name>_axi4lite_rf` (`BusType.AXI4LITE.value == "axi4lite"`). Without `--bus`, `generate --emit rtl` still writes only the APB + AHB-Lite pair; `--bus axi4-lite` (or `axi4lite`, `AXI4_LITE`, `axil`, normalized by `BusType.parse`) selects the AXI4-Lite variant alone.
+- Ports: `aclk`, `aresetn` (asynchronous active-low reset); AW `awaddr[AW:0]`, `awvalid`, `awready`; W `wdata[DW:0]`, `wstrb[3:0]`, `wvalid`, `wready`; B `bresp[1:0]`, `bvalid`, `bready`; AR `araddr[AW:0]`, `arvalid`, `arready`; R `rdata[31:0]`, `rresp[1:0]`, `rvalid`, `rready`; followed by the same logic ports as APB/AHB-Lite (RF storage outputs, sticky `*_set`, EXT_STATUS input, EXT_WT `*_sel`/`*_wen`/`*_wrdata`). `bresp`/`rresp` are always OKAY (`2'b00`).
+- Write path: conservative single outstanding. AW and W may arrive together or in either order; each handshakes independently and is latched (`awready`/`wready` drop for the held half). Once both are available the write commits once using `wstrb` byte lanes, `bvalid` rises the following cycle and holds with `bresp=OKAY` until `bready`. While `bvalid=1`, `awready`/`wready` stay 0 and new AW/W requests are not accepted.
+- Read path: `arready=1` when idle; an accepted AR latches the address and raises `rvalid` with `rdata`/`rresp=OKAY` the following cycle, holding until `rready`; `arready=0` while `rvalid=1`. Read and write channels are independent, so a read response and a write commit to different registers can coexist without aliasing.
+- Addressing and side effects: both `awaddr` and `araddr` are word-aligned (`& addr_word_mask`, low 2 bits masked) so byte addresses hit the same register word; reserved addresses read as 0 and ignore writes. For EXT_WT, `*_sel` asserts on a read address hit and on the write commit cycle, while `*_wen` pulses only on the write commit with valid `*_wrdata`.
 
 RAL package conventions (file `<name>_ral_pkg.sv`, package `<name>_ral_pkg` and block `<name>_reg_block` use the lowercased module name; register classes `<REG>_reg` and member names preserve the IR register/field spelling):
 
@@ -139,7 +147,7 @@ RAL package conventions (file `<name>_ral_pkg.sv`, package `<name>_ral_pkg` and 
   - `individually_accessible` is 1 when every byte lane the field touches is not shared with another field in the same register, otherwise 0; `reset` uses the IR `reset` hex value.
   - RAL only describes software access policy and volatility; the single-cycle `RF_PULSE` pulse and same-cycle hardware-set priority of `RF_STICKY` are still implemented in RTL, so mirror/prediction is not equivalent to cycle-accurate hardware behavior.
 - Register map rights: all fields EXT_STATUS -> `"RO"`; all fields RF_WO/RF_PULSE -> `"WO"`; otherwise (including W1C/sticky mix) -> `"RW"`.
-- Adapters: the package includes minimal self-contained `uvm_sequence_item` bus items and `uvm_reg_adapter` subclasses with no external VIP dependency. APB uses `<name>_apb_bus_item` (addr/data/write/strb) and `<name>_apb_adapter`; AHB-Lite uses `<name>_ahb_bus_item` (addr/data/write/size with size fixed to 3'b010, 32-bit HSIZE) and `<name>_ahb_adapter`. Both adapters set `supports_byte_enable = 0` and `provides_responses = 0` for full-word accesses only: `reg2bus()` creates the bus item and `bus2reg()` fills kind/addr/data with `status = UVM_IS_OK`. Pin-level APB / AHB-Lite timing still comes from the environment driver consuming the bus item.
+- Adapters: the package always includes minimal self-contained `uvm_sequence_item` bus items and `uvm_reg_adapter` subclasses for all three buses (APB, AHB-Lite and AXI4-Lite), with no external VIP dependency. APB uses `<name>_apb_bus_item` (addr/data/write/strb) and `<name>_apb_adapter`; AHB-Lite uses `<name>_ahb_bus_item` (addr/data/write/size with size fixed to 3'b010, 32-bit HSIZE) and `<name>_ahb_adapter`; AXI4-Lite uses `<name>_axi4lite_bus_item` (addr/data/write/strb, with strb fixed to 4'hF on writes and 4'h0 on reads) and `<name>_axi4lite_adapter`. All three adapters set `supports_byte_enable = 0` and `provides_responses = 0` for full-word accesses only: `reg2bus()` creates the bus item and `bus2reg()` fills kind/addr/data with `status = UVM_IS_OK`. Pin-level APB / AHB-Lite / AXI4-Lite timing still comes from the environment driver consuming the bus item.
 - Minimal hook-up:
 
 ```systemverilog
@@ -217,7 +225,7 @@ python -m regtools generate examples/soc_multiblock.xlsx --out out
 python -m regtools generate examples/array_demo.xlsx --out out
 ```
 
-Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, and --emit systemrdl,ipxact adds .rdl and .xml. Multi-block workbooks go to out/<workbook_stem>/<block_lower>/, e.g. out/soc_multiblock/sys_cfg/.
+Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, --emit systemrdl,ipxact adds .rdl and .xml, and `--bus axi4-lite` emits only `access_kinds_axi4lite_rf.v` (plus other requested non-RTL outputs). Multi-block workbooks go to out/<workbook_stem>/<block_lower>/, e.g. out/soc_multiblock/sys_cfg/.
 
 Generate everything from Excel:
 
@@ -231,7 +239,7 @@ On Windows you can also put Excel files into the excel/ folder and double-click 
 ## CLI
 
 - validate: parse and validate Excel (including multi-block) or IR JSON; --format text or json; multi-block prints per-block lines plus a blocks/registers/fields/warnings summary.
-- generate: emit RTL, C header, .vh macros, UVM RAL package, SystemRDL 2.0 (.rdl), IP-XACT 2014 (.xml) and Word handbook; supports --emit (rtl, c-header, v-header, ral, systemrdl, ipxact, docx; default rtl,c-header,v-header,ral), --bus, --addr-width, --name and IP-XACT VLNV overrides --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version; multi-block workbooks write to out/<workbook_stem>/<block_lower>/ and reject --name.
+- generate: emit RTL, C header, .vh macros, UVM RAL package, SystemRDL 2.0 (.rdl), IP-XACT 2014 (.xml) and Word handbook; supports --emit (rtl, c-header, v-header, ral, systemrdl, ipxact, docx; default rtl,c-header,v-header,ral), --bus (apb, ahb, axi4lite; AXI4-Lite aliases axi4-lite/axil; default RTL writes both APB and AHB-Lite), --addr-width, --name and IP-XACT VLNV overrides --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version; multi-block workbooks write to out/<workbook_stem>/<block_lower>/ and reject --name.
 - dump-ir: write the normalized IR JSON; for multi-block workbooks write a JSON array of per-block Module dicts.
 - check: regenerate and diff every file against a --golden directory; supports the same --emit and IP-XACT VLNV options as generate (default golden comparison is rtl,c-header,v-header,ral); multi-block golden layout is DIR/<block_lower>/<file>.
 - init-template: write a starter Excel workbook with the column contract.
@@ -262,7 +270,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-All 140 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
+All 151 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` / `access_kinds_axi4lite_rf.v`, and runs 14 cocotb RTL smoke tests (5 APB + 3 AHB-Lite + 6 AXI4-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes, and AXI4-Lite AW/W ordering, WSTRB lanes, B/R backpressure, word-aligned decode and reserved addresses). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
 
 ## Documentation
 

@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- AXI4-Lite register-file RTL backend (`--bus axi4-lite`, aliases `axi4lite`, `axil`, `axi-lite`): generates `<name>_axi4lite_rf.v` (module `<name>_axi4lite_rf`) with `aclk`/`aresetn`, AW/W/B/AR/R channels, conservative single-outstanding write (AW/W accepted independently in any order and latched, one write commit using `wstrb` byte lanes, `bvalid`/`bresp=OKAY` held until `bready`, no new AW/W while `bvalid`), read (`rvalid`/`rdata`/`rresp=OKAY` held until `rready`, no new AR while `rvalid`), word-aligned address decode, reserved-address read-0/ignore-write, and existing logic/EXT_WT `*_sel`/`*_wen`/`*_wrdata` semantics. Default `--emit rtl` output remains APB + AHB-Lite only (golden unchanged); `--bus axi4-lite` emits only the AXI4-Lite variant.
+- `BusType.AXI4LITE` (`axi4lite`) with alias-aware `BusType.parse`; CLI `_parse_bus`, load/validate paths and C header bus branches cover AXI4-Lite.
+- AXI4-Lite bus item and adapter in every RAL package: `<name>_axi4lite_bus_item` (`addr`/`data`/`write`/`strb`, strb fixed `4'hF` on writes and `4'h0` on reads) and `<name>_axi4lite_adapter` (`supports_byte_enable = 0`, `provides_responses = 0`, word-only), alongside the fixed APB and AHB-Lite adapters.
+- cocotb AXI4-Lite RTL tests (`tests/cocotb/axi_tests.py`, 6 cases) covering reset/idle state, word read/write, AW-before-W / W-before-AW / simultaneous arrival, WSTRB byte lanes, B/R backpressure and no new requests during `bvalid`, word-aligned byte addresses, reserved addresses, and all seven AccessType behaviors. `tests/cocotb/run_smoke.py` and the CI `sim` job now generate APB + AHB-Lite + AXI4-Lite RTL and run 14 cocotb tests (5 APB + 3 AHB-Lite + 6 AXI4-Lite).
+- `tests/test_axi4lite_backend.py` and golden `tests/golden/access_kinds/access_kinds_axi4lite_rf.v`; RAL golden/tests updated for the three-adapter package.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added
@@ -34,5 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: Excel (`.xlsx` / `.xlsm`) and canonical IR JSON to validated Module IR; APB / AHB-Lite register-file Verilog RTL; CMSIS-style C header; Verilog `.vh` fanout port macros; Chinese Word register handbook; `validate`, `generate`, `check`, `dump-ir`, `init-template` and `normalize` commands.
 
+[Unreleased]: https://github.com/Zhangfan-io/regtools/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/Zhangfan-io/regtools/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Zhangfan-io/regtools/releases/tag/v1.0.0

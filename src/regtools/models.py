@@ -10,16 +10,35 @@ from typing import Any, Iterator
 class BusType(Enum):
     APB = "apb"
     AHB = "ahb"
+    AXI4LITE = "axi4lite"
 
     @classmethod
     def parse(cls, value: str | BusType) -> BusType:
         if isinstance(value, cls):
             return value
-        key = str(value).strip().lower()
-        try:
-            return cls(key)
-        except ValueError as exc:
-            raise ValueError(f"unsupported bus: {value!r} (use apb|ahb)") from exc
+        key = str(value).strip().lower().replace("_", "-")
+        # AXI4-Lite is spelled several ways in the wild; all canonicalize to
+        # BusType.AXI4LITE (``axi4lite``). AHB aliases stay accepted as before.
+        aliases = {
+            "apb": cls.APB,
+            "ahb": cls.AHB,
+            "ahb-lite": cls.AHB,
+            "ahblite": cls.AHB,
+            "axi4lite": cls.AXI4LITE,
+            "axi4-lite": cls.AXI4LITE,
+            "axi-lite": cls.AXI4LITE,
+            "axil": cls.AXI4LITE,
+            "axilite": cls.AXI4LITE,
+            "axi4-lite-slave": cls.AXI4LITE,
+            "axi4": cls.AXI4LITE,
+            "axi": cls.AXI4LITE,
+        }
+        if key in aliases:
+            return aliases[key]
+        raise ValueError(
+            f"unsupported bus: {value!r} "
+            "(use apb|ahb|axi4lite; AXI4-Lite aliases: axi4-lite, axil)"
+        )
 
 
 class SwAccess(Enum):

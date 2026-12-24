@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Run cocotb RTL smoke tests for generated APB and AHB-Lite register files.
+"""Run cocotb RTL smoke tests for generated APB, AHB-Lite and AXI4-Lite register files.
 
 This script is intentionally separate from pytest collection: it needs cocotb
 (>= 2.0) and a simulator (Icarus Verilog by default). CI runs it in the ``sim``
-job after generating ``access_kinds_apb_rf.v`` / ``access_kinds_ahb_rf.v``.
+job after generating ``access_kinds_apb_rf.v`` / ``access_kinds_ahb_rf.v`` /
+``access_kinds_axi4lite_rf.v``.
 
 Example::
 
     python -m regtools generate examples/access_kinds.ir.json --out /tmp/out --emit rtl
+    python -m regtools generate examples/access_kinds.ir.json --out /tmp/out --emit rtl --bus axi4-lite
     python tests/cocotb/run_smoke.py --rtl-dir /tmp/out/access_kinds
 """
 
@@ -46,10 +48,12 @@ def _generate_rtl(dest: Path) -> Path:
     example = repo_root / "examples" / "access_kinds.ir.json"
     module = load_module(example)
     dest.mkdir(parents=True, exist_ok=True)
-    for rtl_module in rtl_modules_for_emit(module):
-        (dest / verilog_filename(rtl_module)).write_text(
-            generate_verilog(rtl_module), encoding="utf-8"
-        )
+    # Default emit = APB + AHB-Lite (unchanged); --bus axi4-lite adds AXI4-Lite.
+    for bus in (None, "axi4-lite"):
+        for rtl_module in rtl_modules_for_emit(module, bus):
+            (dest / verilog_filename(rtl_module)).write_text(
+                generate_verilog(rtl_module), encoding="utf-8"
+            )
     return dest
 
 
@@ -59,9 +63,9 @@ def main(argv: list[str] | None = None) -> int:
         "--rtl-dir",
         default=None,
         help=(
-            "directory containing access_kinds_apb_rf.v and "
-            "access_kinds_ahb_rf.v (default: generate access_kinds.ir.json "
-            "into a temporary directory)"
+            "directory containing access_kinds_apb_rf.v, "
+            "access_kinds_ahb_rf.v and access_kinds_axi4lite_rf.v "
+            "(default: generate access_kinds.ir.json into a temporary directory)"
         ),
     )
     parser.add_argument(
@@ -80,6 +84,12 @@ def main(argv: list[str] | None = None) -> int:
     specs = [
         ("apb", "access_kinds_apb_rf", "access_kinds_apb_rf.v", "apb_tests"),
         ("ahb", "access_kinds_ahb_rf", "access_kinds_ahb_rf.v", "ahb_tests"),
+        (
+            "axi4lite",
+            "access_kinds_axi4lite_rf",
+            "access_kinds_axi4lite_rf.v",
+            "axi_tests",
+        ),
     ]
 
     total_tests = 0

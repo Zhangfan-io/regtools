@@ -1,0 +1,109 @@
+    // AXI4-Lite slave: one outstanding transaction per channel, conservative
+    // single-beat word implementation. AW and W are accepted independently
+    // (any order) and latched; once both are available the write commits once
+    // in that cycle and BVALID is raised the following cycle, held until
+    // BREADY. BRESP is always OKAY. No new AW/W is accepted while BVALID=1.
+    wire        aw_hs;
+    wire        w_hs;
+    wire        ar_hs;
+    wire        wr_commit;
+
+    reg         aw_pending;
+    reg         w_pending;
+    reg         bvalid_r;
+    reg         rvalid_r;
+    reg  [AW:0] aw_addr_q;
+    reg  [DW:0] w_data_q;
+    reg   [3:0] w_strb_q;
+    reg  [AW:0] ar_addr_q;
+
+    wire [AW:0] aw_addr_sel;
+    wire [AW:0] aw_addr_aligned;
+    wire [DW:0] w_data_sel;
+    wire  [3:0] w_strb_sel;
+
+    wire        reg_cs;
+    wire        reg_rd;
+    wire [AW:0] reg_addr;
+    wire [AW:0] reg_rd_addr;
+    wire [DW:0] reg_wdata;
+    wire  [3:0] reg_wr;
+
+    assign awready = aresetn && !aw_pending && !bvalid_r;
+    assign wready  = aresetn && !w_pending && !bvalid_r;
+    assign aw_hs   = awvalid && awready;
+    assign w_hs    = wvalid && wready;
+
+    assign aw_addr_sel     = aw_pending ? aw_addr_q : awaddr;
+    assign aw_addr_aligned = aw_addr_sel & {{ addr_word_mask_lit }};
+    assign w_data_sel      = w_pending ? w_data_q : wdata;
+    assign w_strb_sel      = w_pending ? w_strb_q : wstrb;
+
+    // Commit once as soon as both AW and W have been accepted (including the
+    // cycle in which the second handshake occurs); write data/address come
+    // from the latched copy or the live bus on whichever side just arrived.
+    assign wr_commit = aresetn && !bvalid_r
+                       && (aw_pending || aw_hs) && (w_pending || w_hs);
+
+    assign reg_cs    = wr_commit;
+    assign reg_addr  = aw_addr_aligned;
+    assign reg_wr    = {4{wr_commit}} & w_strb_sel;
+    assign reg_wdata = w_data_sel;
+
+    assign bvalid = bvalid_r;
+    assign bresp  = 2'b00; // OKAY
+
+    // Read: accept AR when idle, latch the word-aligned address, assert RVALID
+    // and combinationally decoded RDATA/RRESP next cycle, hold until RREADY.
+    assign arready     = aresetn && !rvalid_r;
+    assign ar_hs       = arvalid && arready;
+    assign reg_rd      = rvalid_r;
+    assign reg_rd_addr = ar_addr_q;
+    assign rvalid      = rvalid_r;
+    assign rresp       = 2'b00; // OKAY
+
+    always @(posedge aclk or negedge aresetn) begin
+        if (!aresetn) begin
+            aw_pending <= 1'b0;
+            w_pending  <= 1'b0;
+            bvalid_r   <= 1'b0;
+            aw_addr_q  <= {(AW+1){1'b0}};
+            w_data_q   <= {(DW+1){1'b0}};
+            w_strb_q   <= 4'b0;
+        end
+        else begin
+            if (aw_hs) begin
+                aw_addr_q  <= awaddr;
+                aw_pending <= 1'b1;
+            end
+            if (w_hs) begin
+                w_data_q  <= wdata;
+                w_strb_q  <= wstrb;
+                w_pending <= 1'b1;
+            end
+            if (wr_commit) begin
+                aw_pending <= 1'b0;
+                w_pending  <= 1'b0;
+                bvalid_r   <= 1'b1;
+            end
+            else if (bvalid_r && bready) begin
+                bvalid_r <= 1'b0;
+            end
+        end
+    end
+
+    always @(posedge aclk or negedge aresetn) begin
+        if (!aresetn) begin
+            rvalid_r  <= 1'b0;
+            ar_addr_q <= {(AW+1){1'b0}};
+        end
+        else begin
+            if (ar_hs) begin
+                ar_addr_q <= araddr & {{ addr_word_mask_lit }};
+                rvalid_r  <= 1'b1;
+            end
+            else if (rvalid_r && rready) begin
+                rvalid_r <= 1'b0;
+            end
+        end
+    end

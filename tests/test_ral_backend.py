@@ -163,7 +163,8 @@ def test_access_kinds_package_structure_and_branding() -> None:
     assert text.rstrip().endswith("`endif  // ACCESS_KINDS_RAL_PKG_SV")
     assert "endpackage" in text
 
-    # One uvm_reg class per register, one block, minimal APB + AHB-Lite items/adapters.
+    # One uvm_reg class per register, one block, minimal APB + AHB-Lite +
+    # AXI4-Lite items/adapters (fixed three-bus package).
     for reg_name in ("CTRL", "IRQ", "PULSE", "STATUS", "WT"):
         assert f"class {reg_name}_reg extends uvm_reg;" in text
         assert f"`uvm_object_utils({reg_name}_reg)" in text
@@ -172,8 +173,10 @@ def test_access_kinds_package_structure_and_branding() -> None:
     assert "class access_kinds_apb_adapter extends uvm_reg_adapter;" in text
     assert "class access_kinds_ahb_bus_item extends uvm_sequence_item;" in text
     assert "class access_kinds_ahb_adapter extends uvm_reg_adapter;" in text
+    assert "class access_kinds_axi4lite_bus_item extends uvm_sequence_item;" in text
+    assert "class access_kinds_axi4lite_adapter extends uvm_reg_adapter;" in text
     class_lines = re.findall(r"^\s*class \w+ extends \w+;", text, re.M)
-    assert len(class_lines) == 10  # 5 regs + block + 2 bus items + 2 adapters
+    assert len(class_lines) == 12  # 5 regs + block + 3 bus items + 3 adapters
 
     # Constructor style: 32-bit register + UVM_NO_COVERAGE; block has no width arg.
     assert text.count("super.new(name, 32, UVM_NO_COVERAGE);") == 5
@@ -255,30 +258,36 @@ def test_access_kinds_adapters_are_self_contained() -> None:
     assert "rand bit [3:0]  strb;" in text
     assert "rand bit [2:0]  size;    // HSIZE: 3'b010 = 32-bit word" in text
 
-    # Both APB and AHB-Lite adapters.
-    assert text.count("supports_byte_enable = 0;") == 2
-    assert len(re.findall(r"provides_responses\s*=\s*0;", text)) == 2
+    # APB, AHB-Lite and AXI4-Lite adapters (word-only).
+    assert text.count("supports_byte_enable = 0;") == 3
+    assert len(re.findall(r"provides_responses\s*=\s*0;", text)) == 3
     assert (
         text.count(
             "virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);"
         )
-        == 2
+        == 3
     )
     assert (
         text.count(
             "virtual function void bus2reg(uvm_sequence_item bus_item, "
             "ref uvm_reg_bus_op rw);"
         )
-        == 2
+        == 3
     )
-    assert text.count("$cast(item, bus_item)") == 2
-    assert text.count("rw.status = UVM_IS_OK;") == 2
-    assert text.count("item.addr  = rw.addr[31:0];") == 2
-    assert text.count("item.data  = rw.data[31:0];") == 2
-    assert text.count("item.write = (rw.kind == UVM_WRITE);") == 2
-    assert "item.strb  = (rw.kind == UVM_WRITE) ? 4'hF : 4'h0;" in text
+    assert text.count("$cast(item, bus_item)") == 3
+    assert text.count("rw.status = UVM_IS_OK;") == 3
+    assert text.count("item.addr  = rw.addr[31:0];") == 3
+    assert text.count("item.data  = rw.data[31:0];") == 3
+    assert text.count("item.write = (rw.kind == UVM_WRITE);") == 3
+    assert text.count("item.strb  = (rw.kind == UVM_WRITE) ? 4'hF : 4'h0;") == 2
     assert "item.size  = 3'b010;" in text
     assert "UVM_READ" in text
+    # AXI4-Lite adapter uses the same UVM RAL pattern with an AXI-specific item.
+    assert (
+        "`uvm_fatal(\"ACCESS_KINDS_AXI4LITE_ADAPTER\", "
+        "\"bus2reg: bus_item is not of type access_kinds_axi4lite_bus_item\")"
+        in text
+    )
 
 
 def test_shared_byte_fields_and_reset_values() -> None:

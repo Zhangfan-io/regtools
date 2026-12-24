@@ -4,7 +4,7 @@
 
 ## 一句话定位
 
-`regtools` 将 Excel / IR JSON 寄存器表编译为 APB / AHB-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog `.vh` 宏与 Word 寄存器手册。源码在 `src/regtools/`，测试在 `tests/`，规范文档在 `docs/`。
+`regtools` 将 Excel / IR JSON 寄存器表编译为 APB / AHB-Lite / AXI4-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package、SystemRDL/IP-XACT 导出与 Word 寄存器手册。源码在 `src/regtools/`，测试在 `tests/`，规范文档在 `docs/`。
 
 ## 常用命令
 
@@ -31,7 +31,8 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 - `src/regtools/models.py` — IR 数据模型（`Module`、`Register`、`Field`、`AccessType`）
 - `src/regtools/validate.py` — 校验规则与源行定位
 - `src/regtools/load.py` / `frontend/` — Excel / IR 加载与规范化
-- `src/regtools/backends/rtl/` — APB / AHB-Lite RTL 与 `.vh` 生成
+- `src/regtools/backends/rtl/` — APB / AHB-Lite / AXI4-Lite RTL 与 `.vh` 生成
+- `src/regtools/backends/ral/` — UVM 1.2 RAL package 生成（固定三套 APB/AHB-Lite/AXI4-Lite item 与 adapter）
 - `src/regtools/backends/c_header.py` — C 头文件生成
 - `src/regtools/backends/docx/` — Word 寄存器手册生成
 - `src/regtools/branding.py` — 所有生成物共用的署名常量

@@ -7,7 +7,8 @@
 > **SystemRDL / IP-XACT 增量**：`--emit` 新增 `systemrdl`（`<name>.rdl`）与 `ipxact`（`<name>.xml`），**不加入默认集合**；地址语义、access 映射、VLNV 与校验方式见 `README.md` 的「输出文件」一节。  
 > **cocotb 冒烟增量**：新增 `tests/cocotb/`（APB + AHB-Lite，共 8 个用例）与 CI `sim` job（Icarus Verilog + cocotb）；修正 AHB-Lite 字节/半字访问：`HADDR[1:0]` 用于选择字节通道，寄存器选择改用字对齐地址 `haddr & 12'hFFC`。  
 > **多 block Excel 增量**：支持 `readme`（`BLOCK`/`OFFSET`/`RANGE`）+ 每 block 一个 regs 契约 sheet 的工作簿；示例 `examples/soc_multiblock.xlsx`；输出目录 `out/<workbook_stem>/<block_lower>/`，`dump-ir` 输出数组，`check --golden` 按 `DIR/<block_lower>/` 逐 block 对比；`normalize` 暂不支持多 block。完整格式见 `docs/EXCEL_AUTHORING.md`。  
-> **寄存器数组增量**：单表与 block sheet 支持可选 `Count`/`Stride` + `RegsName` 中 `{n}` 占位符，由 Excel 前端展开为普通 `Register` `NAME0..NAME{N-1}`（偏移 `OffsetAddr + i*Stride`）；IR 与后端不改，所有后端自动生效；示例 `examples/array_demo.xlsx`；仅支持同布局一维数组。详见 `docs/EXCEL_AUTHORING.md`。
+> **寄存器数组增量**：单表与 block sheet 支持可选 `Count`/`Stride` + `RegsName` 中 `{n}` 占位符，由 Excel 前端展开为普通 `Register` `NAME0..NAME{N-1}`（偏移 `OffsetAddr + i*Stride`）；IR 与后端不改，所有后端自动生效；示例 `examples/array_demo.xlsx`；仅支持同布局一维数组。详见 `docs/EXCEL_AUTHORING.md`。  
+> **AXI4-Lite 增量（1.2.0 第一轮，版本号暂保持 1.1.0）**：`BusType` 新增 `AXI4LITE`（值 `axi4lite`，`BusType.parse` 接受 `axi4-lite`/`axi4lite`/`axil`/`axi-lite` 等别名并规范化）；新增模板 `bus_axi4lite.j2` 与 `rf.v.j2` 分支生成 `<name>_axi4lite_rf.v`（保守单 outstanding 从机，AW/W 任意顺序独立握手锁存、写提交后下一周期 `bvalid`、读下一周期 `rvalid`，字对齐解码与 WSTRB 字节通道）；默认不传 `--bus` 仍只生成 APB + AHB-Lite，`--bus axi4-lite` 只生成 AXI4-Lite；RAL package 固定新增 `<name>_axi4lite_bus_item` / `<name>_axi4lite_adapter`；新增 `tests/cocotb/axi_tests.py`（6 个用例）与 `tests/test_axi4lite_backend.py`，CI `sim` job 生成三种总线并跑 14 个 cocotb 用例。详见 `README.md` 与 `tests/golden/access_kinds/access_kinds_axi4lite_rf.v`。
 
 ---
 
@@ -45,7 +46,8 @@ IR 的 `sw_access`/`hw_access` 仅为内部存盘，不是作者列名。
 | Word COM / EMF | 旧 `regdoc.py`（依赖本机 Word）不迁移；现用 `python-docx` 纯 Python 生成 |
 | 旧 `RegMake_json.py` / `RegMake_verilog.py` 继续演进 | 仅历史参考，功能由本包替代 |
 | SystemRDL / PeakRDL 绑定 | 可选远期；Excel 仍是作者 UI |
-| AXI-Lite / 完整 AHB burst | 不做；当前为 APB + **AHB-Lite**（见 F4） |
+| AXI4-Lite burst / 多 outstanding / 完整 AXI4 | 当前 AXI4-Lite 已支持保守单 outstanding 寄存器访问（见 F4）；不做 burst、多 outstanding 或完整 AXI4 / AXI4 full |
+| 完整 AHB burst | 不做；AHB 只支持 **AHB-Lite**（`htrans`/`hsize`；`hburst` 忽略；`hresp` 恒 OKAY） |
 | 完整芯片级仿真套件 | 后续阶段；当前以单元测试 + 样例 / golden 为主 |
 
 ---
@@ -140,19 +142,27 @@ python -m regtools init-template -o examples/template_regs.xlsx
 - **多个 BaseAddr**（允许；C 头：`BASE_N_ADDR` + 绝对 `ADDR` + 相对该 Base 的 `OFFSET`）
 - Excel **数字格**地址且 hex/十进制解释不一致（如 `208`→`0x208`；`0`/`4` 不告警）
 
-### F4 — Verilog 生成（APB / AHB-Lite）
+### F4 — Verilog 生成（APB / AHB-Lite / AXI4-Lite）
 
-- 模块名：`{module.name.lower()}_rf`
+- 模块名：`{module.name.lower()}_{bus}_rf`（`bus` 为 `apb` / `ahb` / `axi4lite`）
 - 参数：`DW = data_width-1`，`AW = addr_width-1`（默认 31 / 11 → 端口 `[31:0]` / `[11:0]`）
 - 按 access 矩阵生成 logic 端口、sel、写逻辑、写透传、读 OR-mux
 - 字节通道写：移植旧 `bit8_align`（`reg_wr[3:0]`）
-- AHB-Lite / APB 共用字段逻辑；总线壳在 Jinja 模板 `rf.v.j2`
+- AHB-Lite / APB / AXI4-Lite 共用字段逻辑（`reg_core.j2`）；总线壳在 Jinja 模板 `rf.v.j2` + `bus_apb.j2` / `bus_ahb.j2` / `bus_axi4lite.j2`
 - **AHB-Lite 契约**：
   - 有效传输：`hsel && hreadyin && htrans[1]`（NONSEQ/SEQ）；IDLE/BUSY 不启事务
   - 字节使能：由 **`hsize` + `haddr`** 在地址相位算出，打拍到数据相位写 `hwdata`
   - **`hburst` 忽略**（端口保留便于接标准 AHB-Lite 互联）
   - **`hresp` 恒 OKAY**；不做 ERROR；APB **`pslverr` 恒 0**
   - `hreadyout` 恒 1（无等待）
+- **AXI4-Lite 契约**：
+  - 端口：`aclk`、`aresetn`（异步低有效复位）；AW `awaddr[AW:0]`/`awvalid`/`awready`；W `wdata[DW:0]`/`wstrb[3:0]`/`wvalid`/`wready`；B `bresp[1:0]`/`bvalid`/`bready`；AR `araddr[AW:0]`/`arvalid`/`arready`；R `rdata[31:0]`/`rresp[1:0]`/`rvalid`/`rready`；随后是既有 logic 端口
+  - 保守单 outstanding：AW 与 W 可任意先后或同时到达并各自握手锁存（已锁存一侧 ready=0）；两者齐备的周期提交一次写（`wstrb` 经 `reg_wr[3:0]` 字节通道），下一周期拉高 `bvalid`、`bresp=OKAY` 并保持到 `bready`；`bvalid=1` 期间 `awready`/`wready=0`
+  - 读：空闲时 `arready=1`；接受 AR 后锁存字对齐地址，下一周期拉高 `rvalid` 并输出 `rdata`/`rresp=OKAY`，保持到 `rready`；`rvalid=1` 期间 `arready=0`
+  - 字对齐解码：`awaddr`/`araddr` 均 `& addr_word_mask`（屏蔽 `[1:0]`）；保留地址读 0、写忽略
+  - 读写独立命中：`<reg>_sel_wr`（`reg_cs && reg_addr==lit`）与 `<reg>_sel_rd`（`reg_rd && reg_rd_addr==lit`）分离，`<reg>_sel = wr | rd`；存储/`*_wen` 仅用 `_sel_wr`，读 mux 仅用 `_sel_rd`，同周期读写不同寄存器不串扰
+  - `EXT_WT`：`*_sel` 读地址命中与写提交周期有效；`*_wen = wr_hit && |reg_wr`，`*_wrdata` 仅在写提交周期有效；`bresp`/`rresp` 恒 OKAY
+  - `--bus axi4-lite`（别名 `axi4lite`/`axil`）只生成 `<name>_axi4lite_rf.v`；不传 `--bus` 时默认仍只输出 APB + AHB-Lite 两份（默认 golden/输出不变）
 - **相对旧生成器的有意修正**（见 2.9）
 
 ### F4b — Verilog 头文件（`` `define `` 宏，include 一次后直接展开）
@@ -290,14 +300,15 @@ python -m regtools init-template -o examples/template_regs.xlsx
 
 ## 1.7 输出物需求
 
-### Verilog（`{name}_apb_rf.v` / `{name}_ahb_rf.v`）
+### Verilog（`{name}_apb_rf.v` / `{name}_ahb_rf.v` / `{name}_axi4lite_rf.v`）
 
-- 默认 **一次写出 APB 与 AHB-Lite 两份**；`--bus apb|ahb` 只出一种。模块名带总线：`{name}_apb_rf` / `{name}_ahb_rf`
+- 默认 **一次写出 APB 与 AHB-Lite 两份**；`--bus apb|ahb` 只出对应一种；`--bus axi4lite`（别名 `axi4-lite`/`axil` 等）只出 AXI4-Lite 一份。模块名带总线：`{name}_apb_rf` / `{name}_ahb_rf` / `{name}_axi4lite_rf`
 - 缩进 **4 空格**；端口 `dir` / `wire|reg` / 位宽 / 名字列对齐
 - APB：`pclk/prstn/paddr/psel/penable/pwrite/pwdata/pstrb/pready/pslverr/prdata` + logic
   （`reg_wr` / `reg_cs` / `reg_addr` / `reg_rd` 为模块内部线，非端口）
 - AHB-Lite：`hclk/hrstn/hsel/haddr/hsize/htrans/.../hrdata` + logic（见 F4）
-- 每寄存器：`assign {reg}_sel = reg_cs && (reg_addr == <decode_lit>)`
+- AXI4-Lite：`aclk/aresetn` + AW/W/B/AR/R 通道端口 + logic（见 F4）；`reg_wr`/`reg_cs`/`reg_addr`/`reg_rd`/`reg_rd_addr` 等为内部线，非端口
+- 每寄存器（APB/AHB）：`assign {reg}_sel = reg_cs && (reg_addr == <decode_lit>)`；AXI4-Lite 另有 `_sel_wr`/`_sel_rd`，组合 `_sel = _sel_wr | _sel_rd`
 - 读数据：各寄存器项 OR 复用；字段拼接含间隙补 0；**必须包含最后一个字段**（旧 AHB bug 已修）
 
 ### C（`{name}_regs.h`）
@@ -416,8 +427,8 @@ rfgen/                          ← 工程根（可独立打开为 workspace）
 
 ### BusType
 
-- `APB` / `AHB`（值 `apb` / `ahb`；AHB 生成 **AHB-Lite** 从设备）
-- `BusType.parse(...)` 统一解析（CLI 与 excel 共用语义）
+- `APB` / `AHB` / `AXI4LITE`（值 `apb` / `ahb` / `axi4lite`；AHB 生成 **AHB-Lite** 从设备，AXI4LITE 生成 **AXI4-Lite** 从设备）
+- `BusType.parse(...)` 统一解析（CLI 与 excel 共用语义）：大小写不敏感、`_` 归一为 `-`；AXI4-Lite 别名 `axi4-lite`、`axi4lite`、`axil`、`axilite`、`axi-lite` 均规范化为 `BusType.AXI4LITE`；`ahb-lite` 规范化为 `AHB`
 
 ### SwAccess / HwAccess
 
@@ -520,22 +531,24 @@ models.access_type_for / port_kind_for
 
 | 函数 | 作用 |
 |------|------|
-| `build_logic_ports` | 端口列表；`EXT_WT` 的 `*_sel`/`*_wen` 各最多一次；`RF_STICKY` 的 `*_set` |
-| `build_selects` | 所有寄存器的 sel（及 wen）assign 信息 |
+| `build_logic_ports` | 端口列表；`EXT_WT` 的 `*_sel`/`*_wen` 各最多一次；`RF_STICKY` 的 `*_set`；AXI4-Lite sel 注释 |
+| `build_selects` | 所有寄存器的 sel（及 wen）assign 信息；AXI4-Lite 附带 `wr_hit`/`rd_hit` 内部线名 |
 | `bit8_align_lanes` | 按字节 lane 切写使能 |
-| `build_storage_blocks` | 按寄存器合并的 always 块（store / W1C / pulse） |
-| `build_sticky_fields` | `RF_STICKY`：`(q & ~clr) \| set`（同周期 **HW set 优先**） |
+| `build_storage_blocks` | 按寄存器合并的 always 块（store / W1C / pulse）；AXI4-Lite 用 `_sel_wr` 门控 |
+| `build_sticky_fields` | `RF_STICKY`：`(q & ~clr) \| set`（同周期 **HW set 优先**）；AXI4-Lite 用 `_sel_wr` |
 | `build_write_throughs` | `EXT_WT`：门控 `*_wrdata`（仅 `wen` 时有效） |
 | `build_read_concat` | 单寄存器 32 位拼接（MSB 起，WO/pulse→`'b0`，补洞） |
-| `build_read_mux` | 读 OR-mux；>8 项时分组 |
-| `generate_verilog` | `ensure_valid` + 渲染模板；APB `pslverr` 恒 0 |
+| `build_read_mux` | 读 OR-mux；>8 项时分组；AXI4-Lite 用 `_sel_rd` |
+| `generate_verilog` | `ensure_valid` + 渲染模板；APB `pslverr` 恒 0；AXI4-Lite 写数据/读地址走内部 `reg_wdata`/`reg_rd_addr` |
 
 ### 模板
 
-- `rf.v.j2` 组装：`ports.j2` + `bus_apb.j2` / `bus_ahb.j2` + `reg_core.j2`
+- `rf.v.j2` 组装：`ports.j2` +（`bus_apb.j2` / `bus_ahb.j2` / `bus_axi4lite.j2`）+ `reg_core.j2`
 - APB：`reg_wr` 为内部线；`*_wen = sel && |reg_wr`；`pslverr` 恒 0
 - AHB-Lite：`htrans[1]` 启事务；字节使能来自 `hsize`/`haddr`；`hburst` 忽略；`hresp` 恒 OKAY
-- `EXT_WT`：下游必须用 `*_wen`，不要单靠 `*_sel`（APB SETUP 可先拉高 sel）
+- AXI4-Lite：`aw_hs`/`w_hs` 独立握手 + `aw_pending`/`w_pending` 锁存；`wr_commit = aresetn && !bvalid_r && (aw_pending||aw_hs) && (w_pending||w_hs)`；`reg_cs=wr_commit`、`reg_wr={4{wr_commit}}&w_strb_sel`、`reg_wdata=w_data_sel`；读 `rvalid_r` + `ar_addr_q` 驱动 `reg_rd`/`reg_rd_addr`；`bresp`/`rresp` 恒 OKAY
+- `reg_core.j2`：普通总线 `sel = reg_cs && (reg_addr==lit)`；AXI4-Lite 生成 `_sel_wr`/`_sel_rd` 并令 `_sel = _sel_wr | _sel_rd`，`*_wen = _sel_wr && |reg_wr`
+- `EXT_WT`：下游必须用 `*_wen`，不要单靠 `*_sel`（APB SETUP 可先拉高 sel；AXI4-Lite 写提交周期拉高 `_sel_wr`/`wen`）
 
 ### 命名约定
 
@@ -589,8 +602,8 @@ RCC_CR = RCC_CR_PLLON_Set(RCC_CR, 1);
 
 - 统一经 `load.load_module` / `expand_inputs`（Excel、IR JSON、目录、glob）
 - 先 `validate_report`；打印 warnings；errors 时 generate/dump/check 退出码 1
-- `--emit` **只允许** `rtl`、`c-header`、`v-header`（逗号组合）；默认三者都出
-- `--bus`：Excel 默认 apb；IR JSON 保留文件内 bus，除非显式传入。`generate --emit rtl` **省略 `--bus` 时同时写出 APB 与 AHB**；指定则只出一种
+- `--emit` 允许 `rtl`、`c-header`、`v-header`、`ral`、`systemrdl`、`ipxact`、`docx`（逗号组合）；默认 `rtl,c-header,v-header,ral`
+- `--bus`：Excel 默认 apb；IR JSON 保留文件内 bus，除非显式传入。`generate --emit rtl` **省略 `--bus` 时同时写出 APB 与 AHB-Lite 两份（默认不变）**；指定 `apb`/`ahb`/`axi4lite`（别名 `axi4-lite`/`axil` 等）则只出一种
 - `--name` 覆盖模块名（**仅单输入**；正式 IP 强烈建议使用短名）
 - 批量 `generate` / `check`：若多个输入写出同名 `{mod}_apb_rf.v` 等 → **失败**（防静默覆盖）
 - `--addr-width` 覆盖 IR 解码位宽
@@ -629,6 +642,9 @@ RCC_CR = RCC_CR_PLLON_Set(RCC_CR, 1);
 - `tests/test_excel_frontend.py`：最小 xlsx、地址 hex 数字约定、可选 rcc 烟测
 - `tests/test_normalize.py`：Excel 显示归一化（不改单元格值）
 - `tests/test_rtl_emitter.py`：APB/AHB-Lite 结构、写透传 sel 一次、无效 IR 拒绝、byte lane 求交、AHB-Lite 标注 / `hresp` 恒 OKAY / APB `pslverr` 恒 0
+- `tests/test_axi4lite_backend.py`：BusType/CLI 别名与默认输出不变、AXI4-Lite golden / 端口 / 结构 / 字节通道、直接 Module(bus=AXI4LITE) 生成与 C 头分支、RAL 固定三套 adapter + golden、`check --bus axi4-lite`
+- `tests/test_ral_backend.py`：RAL 结构/地址/字段映射/adapter（含 AXI4-Lite 共 12 个类）
+- `tests/cocotb/`：`apb_tests.py`（5）、`ahb_tests.py`（3）、`axi_tests.py`（6）与 `run_smoke.py`（生成 APB+AHB+AXI4-Lite 并串联运行）
 - `tests/test_c_header.py`：宏形态、多 Base 分组、rcc 烟测
 - `tests/test_verilog_header.py`：`*_regfile_*` 宏、与 RTL 端口一致、无效 IR 拒绝
 - `tests/test_cli_golden.py`：IR 加载、`--format json`、`generate` from JSON、`check` golden、`init-template`、可选 lint
@@ -655,15 +671,15 @@ RCC_CR = RCC_CR_PLLON_Set(RCC_CR, 1);
 | 项 | 说明 |
 |----|------|
 | 非 32 位 data_width | 校验直接拒绝；若要支持需端到端改模板 |
-| AXI-Lite | 无 |
+| AXI4-Lite | 已支持保守单 outstanding（AW/W 独立锁存、`wstrb` 字节通道、`bresp`/`rresp` 恒 OKAY、字对齐解码）；不做 burst / 多 outstanding / AXI4 full |
 | 完整 AHB burst / HRESP ERROR | **不做**；已支持 **AHB-Lite**（`htrans`/`hsize`；`hburst` 忽略；`hresp` 恒 OKAY） |
 | 保留位自动填 RES | 读路径补 0 + 注释（不单独告警空洞） |
 | Struct 型 C 头（含保留 padding） | 未做；现为宏风格 |
 | 文档/SVG 后端 | 明确延期 |
 | Excel 十进制地址模式 | 不支持；始终 hex 数字串语义 |
 | Excel `AccessType` 列 | **仅**七名；无 Fstype×Fhtype / 无短名别名 |
-| cocotb / 芯片级仿真 | 未做 |
-| 未映射地址 APB PSLVERR / AHB HRESP ERROR | 不做；`pslverr`/`hresp` 恒 OK |
+| cocotb / 芯片级仿真 | cocotb RTL 冒烟已做（APB + AHB-Lite + AXI4-Lite 共 14 用例，CI `sim` job）；芯片级仿真未做 |
+| 未映射地址 APB PSLVERR / AHB HRESP ERROR / AXI BRESP/RRESP ERROR | 不做；`pslverr`/`hresp` 恒 OKAY，`bresp`/`rresp` 恒 OKAY |
 
 ---
 

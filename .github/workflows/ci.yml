@@ -44,7 +44,9 @@ jobs:
           sudo apt-get install -y iverilog
       - name: Install regtools and cocotb
         run: pip install -e ".[dev]" "cocotb>=2.0,<3"
-      - name: Generate RTL for access_kinds
-        run: python -m regtools generate examples/access_kinds.ir.json --out /tmp/regtools-out --emit rtl
-      - name: Cocotb RTL smoke (APB + AHB-Lite)
+      - name: Generate RTL for access_kinds (APB, AHB-Lite and AXI4-Lite)
+        run: |
+          python -m regtools generate examples/access_kinds.ir.json --out /tmp/regtools-out --emit rtl
+          python -m regtools generate examples/access_kinds.ir.json --out /tmp/regtools-out --emit rtl --bus axi4-lite
+      - name: Cocotb RTL smoke (APB + AHB-Lite + AXI4-Lite)
         run: python tests/cocotb/run_smoke.py --rtl-dir /tmp/regtools-out/access_kinds

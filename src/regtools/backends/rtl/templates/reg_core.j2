@@ -1,10 +1,24 @@
 {% for s in selects %}
+{% if s.rd_hit %}
+    wire {{ s.wr_hit }};
+    wire {{ s.rd_hit }};
+{% if not s.as_port %}
+    wire {{ s.name }};
+{% endif %}
+    assign {{ "%-*s"|format(sel_name_width, s.wr_hit) }} = reg_cs && (reg_addr == {{ s.addr_lit }});
+    assign {{ "%-*s"|format(sel_name_width, s.rd_hit) }} = reg_rd && (reg_rd_addr == {{ s.addr_lit }});
+    assign {{ "%-*s"|format(sel_name_width, s.name) }} = {{ s.wr_hit }} | {{ s.rd_hit }};
+{% if s.wen_port %}
+    assign {{ "%-*s"|format(sel_name_width, s.wen_name) }} = {{ s.wr_hit }} && (|reg_wr);
+{% endif %}
+{% else %}
 {% if not s.as_port %}
     wire {{ s.name }};
 {% endif %}
     assign {{ "%-*s"|format(sel_name_width, s.name) }} = reg_cs && (reg_addr == {{ s.addr_lit }});
 {% if s.wen_port %}
     assign {{ "%-*s"|format(sel_name_width, s.wen_name) }} = {{ s.name }} && (|reg_wr);
+{% endif %}
 {% endif %}
 {% endfor %}
 

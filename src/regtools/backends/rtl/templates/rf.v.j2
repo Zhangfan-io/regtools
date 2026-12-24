@@ -4,12 +4,16 @@
 //  {{ do_not_edit }}
 //  Description: {{ description }}
 //  Bus: {{ bus }}
-{% if not is_apb %}
+{% if is_ahb %}
 //  Bus: AHB-Lite (HTRANS[1]=NONSEQ/SEQ; byte enables from HSIZE/HADDR; HBURST ignored; HRESP always OKAY)
+{% elif is_axi4lite %}
+//  Bus: AXI4-Lite slave (single outstanding; AW/W independent order; 32-bit word-aligned decode; WSTRB byte lanes; BRESP/RRESP always OKAY)
 {% endif %}
 {% if has_ext_wt %}
 {% if is_apb %}
 //  EXT_WT: use *_wen for write strobe (APB SETUP may assert *_sel early).
+{% elif is_axi4lite %}
+//  EXT_WT: use *_wen for write strobe (pulses on AW/W commit; *_sel also on read address hits).
 {% else %}
 //  EXT_WT: use *_wen for write strobe (do not rely on *_sel alone; sel also on reads).
 {% endif %}
@@ -24,8 +28,10 @@ module {{ module_name }} #(
 
 {% if is_apb %}
 {% include "bus_apb.j2" %}
-{% else %}
+{% elif is_ahb %}
 {% include "bus_ahb.j2" %}
+{% else %}
+{% include "bus_axi4lite.j2" %}
 {% endif %}
 
 {% include "reg_core.j2" %}

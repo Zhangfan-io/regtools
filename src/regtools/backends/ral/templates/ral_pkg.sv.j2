@@ -4,7 +4,7 @@
 //  {{ do_not_edit }}
 //  Description: {{ description }}
 //  Bus: {{ bus }}
-//  UVM RAL package: {{ package_name }} (UVM 1.2; APB and AHB-Lite adapters included)
+//  UVM RAL package: {{ package_name }} (UVM 1.2; APB, AHB-Lite and AXI4-Lite adapters included)
 //  Addressing: default_map base 'h0; add_reg offsets are absolute addresses (base_addr + offset)
 //============================================================================
 `ifndef {{ guard }}
@@ -146,6 +146,54 @@ package {{ package_name }};
             {{ prefix }}_ahb_bus_item item;
             if (!$cast(item, bus_item)) begin
                 `uvm_fatal("{{ prefix.upper() }}_AHB_ADAPTER", "bus2reg: bus_item is not of type {{ prefix }}_ahb_bus_item")
+                return;
+            end
+            rw.kind   = item.write ? UVM_WRITE : UVM_READ;
+            rw.addr   = item.addr;
+            rw.data   = item.data;
+            rw.status = UVM_IS_OK;
+        endfunction
+    endclass
+
+    // ------------------------------------------------------------------------
+    // AXI4-Lite bus item and adapter (self-contained, 32-bit word data;
+    // word-only: supports_byte_enable = 0, WSTRB = 4'hF on writes / 4'h0 on reads)
+    // ------------------------------------------------------------------------
+    class {{ prefix }}_axi4lite_bus_item extends uvm_sequence_item;
+        `uvm_object_utils({{ prefix }}_axi4lite_bus_item)
+        rand bit [31:0] addr;
+        rand bit [31:0] data;
+        rand bit        write;
+        rand bit [3:0]  strb;    // AXI4-Lite WSTRB: 4'hF word write, 4'h0 read
+
+        function new(string name = "{{ prefix }}_axi4lite_bus_item");
+            super.new(name);
+        endfunction
+    endclass
+
+    class {{ prefix }}_axi4lite_adapter extends uvm_reg_adapter;
+        `uvm_object_utils({{ prefix }}_axi4lite_adapter)
+
+        function new(string name = "{{ prefix }}_axi4lite_adapter");
+            super.new(name);
+            supports_byte_enable = 0;
+            provides_responses   = 0;
+        endfunction
+
+        virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
+            {{ prefix }}_axi4lite_bus_item item;
+            item = {{ prefix }}_axi4lite_bus_item::type_id::create("item");
+            item.addr  = rw.addr[31:0];
+            item.data  = rw.data[31:0];
+            item.write = (rw.kind == UVM_WRITE);
+            item.strb  = (rw.kind == UVM_WRITE) ? 4'hF : 4'h0;
+            return item;
+        endfunction
+
+        virtual function void bus2reg(uvm_sequence_item bus_item, ref uvm_reg_bus_op rw);
+            {{ prefix }}_axi4lite_bus_item item;
+            if (!$cast(item, bus_item)) begin
+                `uvm_fatal("{{ prefix.upper() }}_AXI4LITE_ADAPTER", "bus2reg: bus_item is not of type {{ prefix }}_axi4lite_bus_item")
                 return;
             end
             rw.kind   = item.write ? UVM_WRITE : UVM_READ;

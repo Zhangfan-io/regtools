@@ -31,6 +31,13 @@ Word 手册「读写」列会映射成 `R/W` / `R/W*` / `R` / `W1C` / `W`（见�
 
 按 **hex 数字串** 解析。Excel 数字 `208` → `0x208`。建议用文本单元格。
 
+## 总线选择（--bus）
+
+- Excel 输入默认 `bus=apb`（影响 C 头/RAL 文件头标注等）；`--bus` 接受 `apb`、`ahb`、`axi4lite`（AXI4-Lite 别名 `axi4-lite`、`axi4lite`、`axil`、`axi-lite` 等，大小写不敏感并由 `BusType.parse` 规范化为 `axi4lite`）。
+- `generate --emit rtl` **不传 `--bus`** 时仍同时生成 `<name>_apb_rf.v` 与 `<name>_ahb_rf.v`（默认输出不变）；传 `--bus axi4-lite` 时只生成 `<name>_axi4lite_rf.v`，`--bus apb` / `--bus ahb` 只生成对应一份。
+- RAL package 固定包含 APB、AHB-Lite、AXI4-Lite 三套 bus item / adapter，与当前 `--bus` 选择无关。
+- 多 block 工作簿的 `--bus` 对所有 block 生效（每个 block 各自输出到 `out/<workbook_stem>/<block_lower>/`）。
+
 ## 行模型
 
 - 一行一个字段；同名 `RegsName` 必须连续；MSB → LSB
@@ -137,7 +144,7 @@ Excel 里对 `Fdescription` 按 Alt+Enter，不要嵌 Markdown 表或另开 Enum
 
 1. 把 `.xlsx` 放进 `excel/` 目录  
 2. **双击** `run_all.bat`  
-3. 产物在 `out/<表名>/`（每个 Excel 一个子目录）：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`
+3. 产物在 `out/<表名>/`（每个 Excel 一个子目录）：`*_apb_rf.v`、`*_ahb_rf.v`、`*_regs.h`、`*_rf.vh`、`*_ral_pkg.sv`、`*_regs.docx`（AXI4-Lite RTL 不默认生成；命令行加 `--bus axi4-lite` 可只生成 `*_axi4lite_rf.v`）
 
 也可把含 Excel 的文件夹拖到 `run_all.bat` 上。
 

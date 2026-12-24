@@ -4,7 +4,7 @@ Guidance for AI coding agents and contributors working inside this repository.
 
 ## Project in one line
 
-`regtools` compiles Excel / IR JSON register tables into APB / AHB-Lite Verilog RTL, CMSIS-style C headers, Verilog `.vh` macros and a Word register handbook. Source lives in `src/regtools/`, tests in `tests/`, specification docs in `docs/`.
+`regtools` compiles Excel / IR JSON register tables into APB / AHB-Lite / AXI4-Lite Verilog RTL, CMSIS-style C headers, Verilog `.vh` macros, a self-contained UVM 1.2 RAL package, SystemRDL/IP-XACT exports and a Word register handbook. Source lives in `src/regtools/`, tests in `tests/`, specification docs in `docs/`.
 
 ## Commands
 
@@ -32,7 +32,8 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 - `src/regtools/models.py` — IR data model (`Module`, `Register`, `Field`, `AccessType`)
 - `src/regtools/validate.py` — validation rules and source-row diagnostics
 - `src/regtools/load.py` / `frontend/` — Excel and IR loading / normalization
-- `src/regtools/backends/rtl/` — APB / AHB-Lite RTL + `.vh` generators
+- `src/regtools/backends/rtl/` — APB / AHB-Lite / AXI4-Lite RTL + `.vh` generators
+- `src/regtools/backends/ral/` — UVM 1.2 RAL package generator (fixed APB/AHB-Lite/AXI4-Lite items + adapters)
 - `src/regtools/backends/c_header.py` — C header generator
 - `src/regtools/backends/docx/` — Word handbook generator
 - `src/regtools/branding.py` — attribution banner used by every output

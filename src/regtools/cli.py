@@ -845,9 +845,11 @@ def build_parser() -> argparse.ArgumentParser:
             type=_parse_bus,
             default=None,
             help=(
-                "apb or ahb (Excel default: apb; IR JSON keeps file bus unless set). "
-                "For --emit rtl, omit to write both *_apb_rf.v and *_ahb_rf.v; "
-                "set this to emit only one bus"
+                "apb, ahb, or axi4lite (aliases: axi4-lite, axi4lite, axil; "
+                "Excel default: apb; IR JSON keeps file bus unless set). "
+                "For --emit rtl, omit to write both *_apb_rf.v and *_ahb_rf.v "
+                "(default output unchanged); set this to emit only one bus "
+                "(e.g. --bus axi4-lite -> *_axi4lite_rf.v)"
             ),
         )
         p.add_argument(

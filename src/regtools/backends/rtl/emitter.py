@@ -1,4 +1,4 @@
-"""Emit APB/AHB register-file Verilog from Module IR."""
+"""Emit APB/AHB-Lite/AXI4-Lite register-file Verilog from Module IR."""
 
 from __future__ import annotations
 
@@ -78,6 +78,10 @@ class RegSelect:
     addr_lit: str
     as_port: bool
     wen_port: bool = False
+    # AXI4-Lite has independent read/write channels: keep separate hit wires
+    # so a simultaneous read and write to different registers cannot alias.
+    wr_hit: str = ""
+    rd_hit: str = ""
 
 
 def _width_decl(width: int) -> str:
@@ -100,8 +104,9 @@ def rtl_modules_for_emit(
 ) -> list[Module]:
     """Module copies to write as ``.v`` files.
 
-    Default (``bus is None``): both APB and AHB. If ``bus`` is set, only that
-    variant.
+    Default (``bus is None``): both APB and AHB-Lite (unchanged default output).
+    If ``bus`` is set (including ``axi4-lite`` / ``axi4lite`` / ``axil``),
+    only that variant.
     """
     if bus is None:
         buses: tuple[BusType, ...] = (BusType.APB, BusType.AHB)
@@ -110,8 +115,8 @@ def rtl_modules_for_emit(
     return [replace(module, bus=b) for b in buses]
 
 
-def _bus_ports(is_apb: bool) -> list[LogicPort]:
-    if is_apb:
+def _bus_ports(bus: BusType) -> list[LogicPort]:
+    if bus is BusType.APB:
         return [
             LogicPort("input", "wire", "", "pclk"),
             LogicPort("input", "wire", "", "prstn"),
@@ -124,6 +129,33 @@ def _bus_ports(is_apb: bool) -> list[LogicPort]:
             LogicPort("output", "wire", "", "pready"),
             LogicPort("output", "wire", "", "pslverr"),
             LogicPort("output", "wire", "[31:0]", "prdata"),
+        ]
+    if bus is BusType.AXI4LITE:
+        return [
+            LogicPort("input", "wire", "", "aclk"),
+            LogicPort("input", "wire", "", "aresetn"),
+            # Write address channel
+            LogicPort("input", "wire", "[AW:0]", "awaddr"),
+            LogicPort("input", "wire", "", "awvalid"),
+            LogicPort("output", "wire", "", "awready"),
+            # Write data channel
+            LogicPort("input", "wire", "[DW:0]", "wdata"),
+            LogicPort("input", "wire", "[3:0]", "wstrb"),
+            LogicPort("input", "wire", "", "wvalid"),
+            LogicPort("output", "wire", "", "wready"),
+            # Write response channel
+            LogicPort("output", "wire", "[1:0]", "bresp"),
+            LogicPort("output", "wire", "", "bvalid"),
+            LogicPort("input", "wire", "", "bready"),
+            # Read address channel
+            LogicPort("input", "wire", "[AW:0]", "araddr"),
+            LogicPort("input", "wire", "", "arvalid"),
+            LogicPort("output", "wire", "", "arready"),
+            # Read data channel
+            LogicPort("output", "wire", "[31:0]", "rdata"),
+            LogicPort("output", "wire", "[1:0]", "rresp"),
+            LogicPort("output", "wire", "", "rvalid"),
+            LogicPort("input", "wire", "", "rready"),
         ]
     return [
         LogicPort("input", "wire", "", "hclk"),
@@ -172,6 +204,7 @@ def render_port_list(
     logic_ports: list[LogicPort],
     *,
     is_apb: bool,
+    is_axi4lite: bool = False,
 ) -> str:
     """ANSI port list: 4-space indent, aligned dir/kind/width/name columns."""
     all_ports = bus_ports + logic_ports
@@ -199,6 +232,11 @@ def render_port_list(
         if is_apb:
             lines.append(
                 f"{_INDENT}// On APB, SETUP may assert *_sel before ENABLE write."
+            )
+        elif is_axi4lite:
+            lines.append(
+                f"{_INDENT}// On AXI4-Lite, *_sel pulses on the AW/W write commit "
+                "cycle and on read address hits."
             )
         else:
             lines.append(
@@ -320,11 +358,17 @@ def build_logic_ports(module: Module) -> list[LogicPort]:
                 sel = _sel_name(reg)
                 wen = _wen_name(reg)
                 if sel not in sel_emitted:
-                    sel_comment = (
-                        "address hit (APB SETUP may assert early)"
-                        if module.bus.value == "apb"
-                        else "address hit (data-phase registered on AHB-Lite)"
-                    )
+                    bus_val = module.bus.value
+                    if bus_val == "apb":
+                        sel_comment = "address hit (APB SETUP may assert early)"
+                    elif bus_val == "axi4lite":
+                        sel_comment = (
+                            "address hit (write commit or read response decode)"
+                        )
+                    else:
+                        sel_comment = (
+                            "address hit (data-phase registered on AHB-Lite)"
+                        )
                     ports.append(
                         LogicPort(
                             "output",
@@ -360,17 +404,22 @@ def build_logic_ports(module: Module) -> list[LogicPort]:
     return ports
 
 
-def build_selects(module: Module) -> list[RegSelect]:
-    return [
-        RegSelect(
-            name=_sel_name(reg),
-            wen_name=_wen_name(reg),
-            addr_lit=_decode_addr_lit(reg, module.addr_width),
-            as_port=reg.has_ext_wt,
-            wen_port=reg.has_ext_wt,
+def build_selects(module: Module, *, is_axi4lite: bool = False) -> list[RegSelect]:
+    out: list[RegSelect] = []
+    for reg in module.registers:
+        sel = _sel_name(reg)
+        out.append(
+            RegSelect(
+                name=sel,
+                wen_name=_wen_name(reg),
+                addr_lit=_decode_addr_lit(reg, module.addr_width),
+                as_port=reg.has_ext_wt,
+                wen_port=reg.has_ext_wt,
+                wr_hit=f"{sel}_wr" if is_axi4lite else "",
+                rd_hit=f"{sel}_rd" if is_axi4lite else "",
+            )
         )
-        for reg in module.registers
-    ]
+    return out
 
 
 def _sticky_clear_expr(
@@ -412,7 +461,12 @@ def _sticky_clear_expr(
     return " | ".join(terms)
 
 
-def build_storage_blocks(module: Module, wdata: str) -> list[StorageBlock]:
+def build_storage_blocks(
+    module: Module,
+    wdata: str,
+    *,
+    sel_names: dict[str, str] | None = None,
+) -> list[StorageBlock]:
     """Group SW-writable fields by register into one always-block each."""
     blocks: list[StorageBlock] = []
     for reg in module.registers:
@@ -444,14 +498,26 @@ def build_storage_blocks(module: Module, wdata: str) -> list[StorageBlock]:
                 )
             )
         if fields:
-            blocks.append(StorageBlock(sel=_sel_name(reg), fields=fields))
+            block_sel = sel_names.get(reg.name) if sel_names else None
+            blocks.append(
+                StorageBlock(sel=block_sel or _sel_name(reg), fields=fields)
+            )
     return blocks
 
 
-def build_sticky_fields(module: Module, wdata: str) -> list[StickyField]:
+def build_sticky_fields(
+    module: Module,
+    wdata: str,
+    *,
+    sel_names: dict[str, str] | None = None,
+) -> list[StickyField]:
     out: list[StickyField] = []
     for reg in module.registers:
-        sel = _sel_name(reg)
+        sel = (
+            sel_names.get(reg.name, _sel_name(reg))
+            if sel_names
+            else _sel_name(reg)
+        )
         for field in reg.fields:
             if not field.is_rf_sticky:
                 continue
@@ -521,10 +587,16 @@ def build_read_concat(reg: Register) -> str:
     return ",".join(parts)
 
 
-def build_read_terms(module: Module) -> list[dict[str, str]]:
+def build_read_terms(
+    module: Module, *, sel_names: dict[str, str] | None = None
+) -> list[dict[str, str]]:
     return [
         {
-            "sel": _sel_name(reg),
+            "sel": (
+                sel_names.get(reg.name, _sel_name(reg))
+                if sel_names
+                else _sel_name(reg)
+            ),
             "concat": build_read_concat(reg),
         }
         for reg in module.registers
@@ -552,9 +624,11 @@ def _format_or_assign(
     return "\n".join(lines)
 
 
-def build_read_mux(module: Module, rdata: str) -> str:
+def build_read_mux(
+    module: Module, rdata: str, *, sel_names: dict[str, str] | None = None
+) -> str:
     """Bus read data mux: flat OR for small RF, grouped OR for large."""
-    terms = build_read_terms(module)
+    terms = build_read_terms(module, sel_names=sel_names)
     if not terms:
         return f"{_INDENT}assign {rdata} = 32'b0;"
 
@@ -606,19 +680,47 @@ def generate_verilog(module: Module) -> str:
     module = ensure_valid(module)
     bus = module.bus
     if isinstance(bus, str):
-        bus = BusType(bus)
+        bus = BusType.parse(bus)
 
-    is_apb = bus == BusType.APB
-    wdata = "pwdata" if is_apb else "hwdata"
-    rdata = "prdata" if is_apb else "hrdata"
-    clk = "pclk" if is_apb else "hclk"
-    rstn = "prstn" if is_apb else "hrstn"
+    is_apb = bus is BusType.APB
+    is_ahb = bus is BusType.AHB
+    is_axi4lite = bus is BusType.AXI4LITE
+    if is_apb:
+        wdata = "pwdata"
+        rdata = "prdata"
+        clk = "pclk"
+        rstn = "prstn"
+    elif is_ahb:
+        wdata = "hwdata"
+        rdata = "hrdata"
+        clk = "hclk"
+        rstn = "hrstn"
+    else:  # AXI4-Lite
+        # Bus wrapper latches AW/W independently and exposes a single write
+        # commit cycle; reg_core uses that muxed/latched write data signal.
+        wdata = "reg_wdata"
+        rdata = "rdata"
+        clk = "aclk"
+        rstn = "aresetn"
 
-    selects = build_selects(module)
+    selects = build_selects(module, is_axi4lite=is_axi4lite)
+    wr_sel_names = (
+        {reg.name: f"{_sel_name(reg)}_wr" for reg in module.registers}
+        if is_axi4lite
+        else None
+    )
+    rd_sel_names = (
+        {reg.name: f"{_sel_name(reg)}_rd" for reg in module.registers}
+        if is_axi4lite
+        else None
+    )
     sel_widths = [len(s.name) for s in selects]
     sel_widths.extend(len(s.wen_name) for s in selects if s.wen_port)
+    if is_axi4lite:
+        sel_widths.extend(len(s.wr_hit) for s in selects)
+        sel_widths.extend(len(s.rd_hit) for s in selects)
     logic_ports = build_logic_ports(module)
-    bus_ports = _bus_ports(is_apb)
+    bus_ports = _bus_ports(bus)
     addr_word_mask = ((1 << module.addr_width) - 1) & ~0x3
     addr_hex_digits = (module.addr_width + 3) // 4
     ctx = {
@@ -629,10 +731,14 @@ def generate_verilog(module: Module) -> str:
         "module_name": verilog_module_name(module),
         "bus": bus.value,
         "is_apb": is_apb,
+        "is_ahb": is_ahb,
+        "is_axi4lite": is_axi4lite,
         "dw": module.data_width - 1,
         "aw": module.addr_width - 1,
         # Register addresses are word-aligned; AHB byte/halfword HADDR carries
-        # byte-lane offset in [1:0], so mask those bits when capturing reg_addr.
+        # byte-lane offset in [1:0], and AXI4-Lite byte addresses are masked to
+        # the word boundary, so mask those bits when capturing reg_addr (and
+        # AXI read addresses).
         "addr_word_mask_lit": (
             f"{module.addr_width}'h{addr_word_mask:0{addr_hex_digits}X}"
         ),
@@ -641,13 +747,19 @@ def generate_verilog(module: Module) -> str:
         "wdata": wdata,
         "rdata": rdata,
         "has_ext_wt": any(r.has_ext_wt for r in module.registers),
-        "port_list": render_port_list(bus_ports, logic_ports, is_apb=is_apb),
+        "port_list": render_port_list(
+            bus_ports, logic_ports, is_apb=is_apb, is_axi4lite=is_axi4lite
+        ),
         "selects": selects,
         "sel_name_width": max(sel_widths, default=0),
-        "storage_blocks": build_storage_blocks(module, wdata),
-        "sticky_fields": build_sticky_fields(module, wdata),
+        "storage_blocks": build_storage_blocks(
+            module, wdata, sel_names=wr_sel_names
+        ),
+        "sticky_fields": build_sticky_fields(
+            module, wdata, sel_names=wr_sel_names
+        ),
         "write_throughs": build_write_throughs(module),
-        "read_mux": build_read_mux(module, rdata),
+        "read_mux": build_read_mux(module, rdata, sel_names=rd_sel_names),
         "reserved_comments": build_reserved_comments(module),
         "ro_comments": [
             f"{_signal(reg, f)} is EXT_STATUS (read-only from SW)"
