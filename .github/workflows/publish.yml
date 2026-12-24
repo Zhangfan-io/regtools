@@ -88,5 +88,6 @@ jobs:
             --repo "${GITEE_REPO:-asouthpark/regtools}" \
             --tag "${{ github.ref_name }}" \
             --name "${{ github.ref_name }}" \
+            --body "Synced from GitHub Release: https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}" \
             --token "$GITEE_TOKEN" \
             "${assets[@]}"
