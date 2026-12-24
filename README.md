@@ -23,8 +23,9 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 - 可选导出 SystemRDL 2.0（--emit systemrdl，生成 `<name>.rdl`）与 IP-XACT 1685-2014 component/memoryMap（--emit ipxact，生成 `<name>.xml`）；两者不加入默认 emit，避免默认输出膨胀。
 - 支持七种 AccessType：普通读写、只写、写 1 清、单周期脉冲、sticky、外部状态与写透传。
 - 支持单表 `regs` 工作簿与多 block 工作簿（`readme` 定义 BLOCK/OFFSET/RANGE + 每 block 一个 sheet）；多 block 一次生成所有 block 的全套产物，并校验 block 地址区间不重叠。
+- 支持同布局寄存器数组：Excel 可选列 `Count`/`Stride` + `RegsName` 中的 `{n}` 占位符，前端展开为 `NAME0..NAME{N-1}` 普通寄存器，RTL/C/RAL/SystemRDL/IP-XACT 等所有后端自动生效。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 120 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
+- 自带 140 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
@@ -43,6 +44,8 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 | RegsName | 是 | 寄存器名，同名行连续 |
 | BaseAddr | 是 | 寄存器块基址，十六进制字符串 |
 | OffsetAddr | 是 | 寄存器偏移，十六进制字符串 |
+| Count | 否 | 寄存器数组长度 N，默认 1（正整数） |
+| Stride | 否 | 数组元素字节步长，默认 4（>= 4 且为 4 的倍数） |
 | Fname | 是 | 字段名 |
 | Fstart | 是 | 字段最高位 MSB |
 | Fend | 是 | 字段最低位 LSB |
@@ -72,6 +75,23 @@ python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   
 
 - 多 block 输出目录为 `out/<workbook_stem>/<block_lower>/`（每个 block 独立全套产物；`<block_lower>` 为规范化的 `BLOCK` 小写）；`--emit`、`--bus`、`--addr-width` 等对所有 block 生效，`--name` 不适用于多 block（会显式报错）。
 - `validate` 逐 block 校验并输出 block 数 / 寄存器数 / 字段数 / 错误警告数汇总；`dump-ir` 输出各 block 的 Module 数组；`check --golden DIR` 按 `DIR/<block_lower>/<file>` 逐 block 对比；`normalize` 暂不支持多 block 工作簿（显式报错）。
+
+### 寄存器数组（Count / Stride / {n}）
+
+单表 `regs` 表和多 block 的每个 block 表都可加可选列 `Count`、`Stride` 表示同布局一维寄存器数组（向后兼容，缺省即普通单寄存器）：
+
+- `Count` 默认 1，必须是正整数；`Stride` 默认 4 字节，必须 `>= 4` 且为 4 的倍数。非数字/越界/非对齐报 `Sheet '<sheet>' row N: ...`。
+- 数组的 `RegsName` 含 `{n}` 占位符（如 `CH_CTRL{n}`），展开时替换为 `0..N-1` 十进制、大小写原样，得到普通寄存器 `NAME0..NAME{N-1}`；同数组各字段行保持同一 `RegsName` 连续、MSB→LSB，每个元素获得相同字段/复位值/AccessType。
+- `{n}` 规则：含 `{n}` 时首行必须显式填 `Count`（缺省/留空报错）；显式 `Count=1` 合法并展开为 `NAME0`；`Count>1` 但没有 `{n}` 报错。同组字段行共享 `Count`/`Stride`，后续行留空继承首行，重复填写必须一致否则报 mismatch。
+- 地址：元素 `i` 偏移 = `OffsetAddr + i*Stride`；数组占用区间 `[OffsetAddr, OffsetAddr + (N-1)*Stride + 4)`。多 block 时必须完整落在 block `RANGE` 内；重名和绝对/解码地址冲突继续走现有 `validate_report`（报错使用展开后的元素名，如 `CH_CTRL1`）。
+- `Fregtitle`/`Fregdescription` 中的 `{n}` 也按元素索引替换；不含则原样复用。
+- 实现为**前端展开**：IR 和所有后端不改，RTL/C/RAL/SystemRDL/IP-XACT/docx 自动按普通寄存器生成；`dump-ir` 输出展开后的普通 `registers`，IR JSON 输入不支持数组语法。仅支持同布局一维数组，不做每元素异构字段/多维数组/后端原生数组类型。
+- 示例 `examples/array_demo.xlsx`：`CH_CTRL{n}`（`Count=4`、`Stride=8`，偏移 `0x0/0x8/0x10/0x18`，3 个字段）+ `GLOBAL @ 0x40`：
+
+```bash
+python -m regtools validate examples/array_demo.xlsx
+python -m regtools generate examples/array_demo.xlsx --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact
+```
 
 ## AccessType
 
@@ -192,6 +212,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
 python -m regtools generate examples/soc_multiblock.xlsx --out out
+python -m regtools generate examples/array_demo.xlsx --out out
 ```
 
 生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 生成手册，加 --emit systemrdl,ipxact 生成 .rdl 与 .xml。多 block 工作簿位于 out/<workbook_stem>/<block_lower>/，如 out/soc_multiblock/sys_cfg/。
@@ -239,7 +260,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-120 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` 并运行 8 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT、AHB HSIZE/byte lane 与 HRESP/ready）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
+140 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` 并运行 8 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT、AHB HSIZE/byte lane 与 HRESP/ready）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
 
 ## 文档
 

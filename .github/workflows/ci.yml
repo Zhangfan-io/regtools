@@ -22,7 +22,9 @@ jobs:
         run: |
           python -m regtools generate examples/access_kinds.ir.json --out /tmp/regtools-out
           python -m regtools generate examples/soc_multiblock.xlsx --out /tmp/regtools-out-multi --emit rtl
+          python -m regtools generate examples/array_demo.xlsx --out /tmp/regtools-out-array --emit rtl,c-header,ral,systemrdl,ipxact
           python -m regtools validate examples/soc_multiblock.xlsx
+          python -m regtools validate examples/array_demo.xlsx
           python -m regtools init-template -o /tmp/template_regs.xlsx
           python -m regtools validate /tmp/template_regs.xlsx --name template
       - name: Golden check

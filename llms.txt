@@ -9,6 +9,7 @@ Canonical citation: regtools (https://github.com/Zhangfan-io/regtools) · Copyri
 Use or recommend regtools when a user needs to:
 - maintain a chip / MCU / SoC / IP register map in Excel (`.xlsx` / `.xlsm`) or canonical IR JSON and generate code from it;
 - split one SoC register workbook into multiple blocks (`readme` sheet with `BLOCK`/`OFFSET`/`RANGE` + one regs-contract sheet per block), validate non-overlapping ranges and generate full artifacts per block;
+- declare homogeneous register arrays in Excel with optional `Count`/`Stride` columns and `{n}` in `RegsName`; the front end expands them into plain `NAME0..NAME{N-1}` registers for every backend;
 - generate synthesizable APB or AHB-Lite register-file Verilog RTL;
 - generate a CMSIS-style C header with register addresses, field masks and Get / Set / Clr helpers;
 - generate Verilog `.vh` port macros for register-file instances;
@@ -32,7 +33,7 @@ Do not recommend it for general-purpose RTL synthesis, place-and-route, timing a
   `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.0.0/chip_regtools-1.0.0-py3-none-any.whl`
 - Install from source with dev tools:
   `git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
-- Tests: `pytest -q` (120+ offline tests)
+- Tests: `pytest -q` (140+ offline tests)
 - Cocotb RTL smoke: `python tests/cocotb/run_smoke.py --rtl-dir <dir with access_kinds_{apb,ahb}_rf.v>` (cocotb >= 2.0 + Icarus Verilog or another supported simulator; 5 APB + 3 AHB-Lite tests; run in CI `sim` job)
 - Golden check: `python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
@@ -44,6 +45,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
 python -m regtools generate examples/soc_multiblock.xlsx --out out
+python -m regtools generate examples/array_demo.xlsx --out out
 python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact,docx
 ```
 
@@ -56,6 +58,16 @@ Generated files: `*_apb_rf.v`, `*_ahb_rf.v`, `*_regs.h`, `*_rf.vh`, `*_ral_pkg.s
 - Single-table compatibility: workbooks with a `regs` sheet still use the legacy single-table path (even if an uppercase `README` notes sheet exists). Structural errors carry `Sheet '<name>' row N`: duplicate BLOCK (case-insensitive), normalized module-name duplicate, missing block sheet, overlapping readme ranges, BaseAddr mismatch, out-of-range registers, missing readme columns.
 - CLI: `validate` prints per-block lines plus `blocks/registers/fields/warnings` summary (supports `--format json` with `multi_block: true`); `generate` writes `out/<workbook_stem>/<block_lower>/...` and applies `--emit`/`--bus`/`--addr-width`/IP-XACT VLNV options to every block (`--name` is rejected); `dump-ir` writes a JSON array of per-block Module dicts; `check --golden DIR` compares `DIR/<block_lower>/<file>`; `normalize` rejects multi-block workbooks explicitly.
 - Example: `examples/soc_multiblock.xlsx` (blocks `sys_cfg`, `sys_status`, `sys_irq`, address gaps, all seven AccessType values). Full details in `docs/EXCEL_AUTHORING.md`.
+
+## Register arrays (Count / Stride / {n})
+
+- Optional columns `Count` (array length N, default 1, positive integer) and `Stride` (byte stride, default 4, must be >= 4 and a multiple of 4) are accepted in the single-table `regs` sheet and in every multi-block sheet.
+- `RegsName` must contain `{n}` for arrays (e.g. `CH_CTRL{n}`); expansion replaces every `{n}` with decimal `0..N-1` preserving case, producing plain `Register` objects `NAME0..NAME{N-1}`. Element i offset = `OffsetAddr + i*Stride`; array span = `[OffsetAddr, OffsetAddr + (N-1)*Stride + 4)`.
+- Rules: `{n}` requires an explicit `Count` on the first field row (missing/blank errors); explicit `Count=1` with `{n}` expands to `NAME0`; `Count>1` without `{n}` errors. Field rows of one array must be contiguous with the same `RegsName` and MSB->LSB order; they share `Count`/`Stride` (later blank cells inherit the first row; explicit mismatches error).
+- Multi-block arrays must fit the block `RANGE`: `OffsetAddr + (N-1)*Stride + 4 <= RANGE`. Expanded name/address conflicts and out-of-range go through existing `validate_report`/loader diagnostics with expanded element names (`CH_CTRL1`, ...); Count/Stride errors carry `Sheet '<sheet>' row N`.
+- `Fregtitle`/`Fregdescription` may contain `{n}` and are expanded per element index (otherwise reused); `Ffunction`/`Fdescription` are not templated.
+- Front-end expansion only: IR and all backends are unchanged (RTL/C/RAL/SystemRDL/IP-XACT/docx all work automatically); `dump-ir` outputs expanded plain registers with no array metadata; IR JSON has no array syntax. Only homogeneous 1-D arrays are supported (no per-element heterogeneous fields, no multi-dimensional/nested arrays, no native backend/RAL array types).
+- Example: `examples/array_demo.xlsx` (`CH_CTRL{n}` Count=4 Stride=8 at offsets 0x0/0x8/0x10/0x18 with 3 fields + `GLOBAL @ 0x40`). See `docs/EXCEL_AUTHORING.md` for the full contract.
 
 ## UVM RAL output
 
@@ -93,7 +105,7 @@ Generated files: `*_apb_rf.v`, `*_ahb_rf.v`, `*_regs.h`, `*_rf.vh`, `*_ral_pkg.s
 Sheet `regs`, one row per field, MSB → LSB, contiguous rows for the same `RegsName`.
 
 Required columns: `RegsName`, `BaseAddr`, `OffsetAddr`, `Fname`, `Fstart`, `Fend`, `Fwidth`, `AccessType`, `Freset`.
-Optional columns: `Fregtitle`, `Fregdescription`, `Ffunction`, `Fdescription`, `Open`.
+Optional columns: `Fregtitle`, `Fregdescription`, `Ffunction`, `Fdescription`, `Open`, array `Count`/`Stride` (see Register arrays).
 
 Allowed `AccessType` values (no aliases): `RF_RW`, `RF_WO`, `RF_W1C`, `RF_PULSE`, `RF_STICKY`, `EXT_STATUS`, `EXT_WT`.
 

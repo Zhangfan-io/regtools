@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +192,40 @@ def _get(row: tuple[Any, ...], col_map: dict[str, int], name: str) -> Any:
     return row[idx]
 
 
+def _parse_count_cell(
+    raw: Any, *, row: int, loc: str, label: str = "Count"
+) -> int | None:
+    """Parse optional ``Count`` cell; blank/absent returns None (inherit/default)."""
+    if raw is None or _as_str(raw) is None:
+        return None
+    value = _coerce_int(raw, label=label, row=row, loc=loc)
+    if value <= 0:
+        raise ValueError(
+            f"{loc}: Count must be a positive integer (got {value})"
+        )
+    return value
+
+
+def _parse_stride_cell(raw: Any, *, row: int, loc: str) -> int | None:
+    """Parse optional ``Stride`` cell; blank/absent returns None (inherit/default)."""
+    if raw is None or _as_str(raw) is None:
+        return None
+    value = _coerce_int(raw, label="Stride", row=row, loc=loc)
+    if value < 4 or value % 4 != 0:
+        raise ValueError(
+            f"{loc}: Stride must be a positive multiple of 4 and >= 4 "
+            f"(got {value})"
+        )
+    return value
+
+
+def _expand_template(text: str | None, index: int) -> str | None:
+    """Replace ``{n}`` in title/description templates with the element index."""
+    if text is None:
+        return None
+    return text.replace("{n}", str(index))
+
+
 def _parse_sheet_registers(
     sheet,
     *,
@@ -204,8 +239,12 @@ def _parse_sheet_registers(
     With ``sheet_name_for_errors`` (multi-block mode), diagnostics are prefixed
     with ``Sheet '<name>' row N`` and the sheet may omit ``BaseAddr`` (defaulting
     to ``expected_base_addr``; if present it must equal it). ``range_bytes``
-    enforces that each 32-bit register fits inside ``[0, RANGE)``.
+    enforces that each register/array fits inside ``[0, RANGE)``.
     Without it, legacy single-table behavior/messages are preserved.
+
+    Optional ``Count``/``Stride`` columns expand register arrays (``{n}`` in
+    ``RegsName``) into ordinary ``NAME0..NAME{N-1}`` registers at
+    ``OffsetAddr + i * Stride`` (front-end expansion; IR/backends unchanged).
     """
     rows_iter = sheet.iter_rows(values_only=True)
     try:
@@ -238,14 +277,17 @@ def _parse_sheet_registers(
         return f"Sheet {sheet_name_for_errors!r} row {row_num}"
 
     registers: list[Register] = []
-    reg_index: dict[str, int] = {}
+    reg_index: dict[str, list[Register]] = {}
     last_regs_name: str | None = None
+    current_count: int | None = None
+    current_stride: int | None = None
 
     for row_num, row in enumerate(rows_iter, start=2):
         row_t = tuple(row)
         if _is_blank_row(row_t):
             continue
         loc = _loc(row_num)
+        array_loc = f"Sheet {sheet.title!r} row {row_num}"
 
         # Open column present → only Open==1 rows become fields; absent → include all.
         if "Open" in col_map and not _open_enabled(_get(row_t, col_map, "Open")):
@@ -255,7 +297,8 @@ def _parse_sheet_registers(
         if regs_name is None:
             raise ValueError(f"{loc}: missing RegsName")
 
-        if regs_name in reg_index and last_regs_name != regs_name:
+        is_new_group = regs_name not in reg_index
+        if not is_new_group and last_regs_name != regs_name:
             raise ValueError(
                 f"{loc}: register {regs_name!r} fields must be contiguous "
                 f"(same RegsName reappeared after other registers)"
@@ -265,6 +308,45 @@ def _parse_sheet_registers(
         fname = _as_str(_get(row_t, col_map, "Fname"))
         if fname is None:
             raise ValueError(f"{loc}: missing Fname")
+
+        # Optional register-array columns (front-end expansion only).
+        explicit_count = _parse_count_cell(
+            _get(row_t, col_map, "Count"), row=row_num, loc=array_loc
+        )
+        explicit_stride = _parse_stride_cell(
+            _get(row_t, col_map, "Stride"), row=row_num, loc=array_loc
+        )
+        has_placeholder = "{n}" in regs_name
+        if is_new_group:
+            if has_placeholder:
+                if explicit_count is None:
+                    raise ValueError(
+                        f"{array_loc}: register {regs_name!r} contains {{n}} "
+                        "but Count is missing; specify Count explicitly"
+                    )
+                count = explicit_count
+                stride = explicit_stride if explicit_stride is not None else 4
+            else:
+                count = explicit_count if explicit_count is not None else 1
+                stride = explicit_stride if explicit_stride is not None else 4
+                if count > 1:
+                    raise ValueError(
+                        f"{array_loc}: Count={count} requires {{n}} placeholder "
+                        f"in RegsName (got {regs_name!r})"
+                    )
+        else:
+            count = current_count if current_count is not None else 1
+            stride = current_stride if current_stride is not None else 4
+            if explicit_count is not None and explicit_count != count:
+                raise ValueError(
+                    f"{array_loc}: register {regs_name!r} Count mismatch: "
+                    f"first {count}, got {explicit_count}"
+                )
+            if explicit_stride is not None and explicit_stride != stride:
+                raise ValueError(
+                    f"{array_loc}: register {regs_name!r} Stride mismatch: "
+                    f"first {stride}, got {explicit_stride}"
+                )
 
         base_raw = _get(row_t, col_map, "BaseAddr")
         offset_raw = _get(row_t, col_map, "OffsetAddr")
@@ -293,10 +375,16 @@ def _parse_sheet_registers(
             )
         if range_bytes is not None:
             word_bytes = 4  # 32-bit register word (data_width must be 32)
-            if offset < 0 or offset + word_bytes > range_bytes:
+            span = (count - 1) * stride + word_bytes
+            if offset < 0 or offset + span > range_bytes:
+                span_note = (
+                    f"+{word_bytes} bytes"
+                    if count == 1
+                    else f"array span {span} bytes = (Count-1)*Stride+4"
+                )
                 raise ValueError(
                     f"{loc}: register {regs_name!r} offset 0x{offset:X} "
-                    f"(+{word_bytes} bytes) is outside block RANGE "
+                    f"({span_note}) is outside block RANGE "
                     f"0x{range_bytes:X} [0, 0x{range_bytes:X})"
                 )
         addr_numeric = numeric_addr_is_ambiguous(base_raw) or numeric_addr_is_ambiguous(
@@ -348,35 +436,48 @@ def _parse_sheet_registers(
             else None
         )
 
-        if regs_name not in reg_index:
-            registers.append(
-                Register(
-                    name=regs_name,
-                    base_addr=base_addr,
-                    offset=offset,
-                    title=title,
-                    description=reg_desc,
-                    fields=[fld],
-                    addr_from_numeric_cell=addr_numeric,
-                    source_row=row_num,
+        if is_new_group:
+            expanded: list[Register] = []
+            for index in range(count):
+                reg_name = (
+                    regs_name.replace("{n}", str(index))
+                    if has_placeholder
+                    else regs_name
                 )
-            )
-            reg_index[regs_name] = len(registers) - 1
+                expanded.append(
+                    Register(
+                        name=reg_name,
+                        base_addr=base_addr,
+                        offset=offset + index * stride,
+                        title=_expand_template(title, index),
+                        description=_expand_template(reg_desc, index),
+                        fields=[replace(fld)],
+                        addr_from_numeric_cell=addr_numeric,
+                        source_row=row_num,
+                    )
+                )
+            registers.extend(expanded)
+            reg_index[regs_name] = expanded
+            current_count = count
+            current_stride = stride
         else:
-            reg = registers[reg_index[regs_name]]
-            if reg.base_addr != base_addr or reg.offset != offset:
+            group = reg_index[regs_name]
+            first = group[0]
+            if first.base_addr != base_addr or first.offset != offset:
                 raise ValueError(
                     f"{loc}: register {regs_name!r} BaseAddr/OffsetAddr mismatch: "
-                    f"first seen (0x{reg.base_addr:X}, 0x{reg.offset:X}), "
+                    f"first seen (0x{first.base_addr:X}, 0x{first.offset:X}), "
                     f"got (0x{base_addr:X}, 0x{offset:X})"
                 )
             if addr_numeric:
-                reg.addr_from_numeric_cell = True
-            if reg.title is None and title is not None:
-                reg.title = title
-            if reg.description is None and reg_desc is not None:
-                reg.description = reg_desc
-            reg.fields.append(fld)
+                for reg in group:
+                    reg.addr_from_numeric_cell = True
+            for index, reg in enumerate(group):
+                if reg.title is None and title is not None:
+                    reg.title = _expand_template(title, index)
+                if reg.description is None and reg_desc is not None:
+                    reg.description = _expand_template(reg_desc, index)
+                reg.fields.append(replace(fld))
 
     return registers
 

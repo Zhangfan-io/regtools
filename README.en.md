@@ -23,8 +23,9 @@ regtools treats the register table as the single source of truth. Excel definiti
 - Optionally exports SystemRDL 2.0 (--emit systemrdl, `<name>.rdl`) and IP-XACT 1685-2014 component/memoryMap (--emit ipxact, `<name>.xml`); neither is in the default emit set, so default output does not grow.
 - Supports seven AccessType values: read/write, write-only, write-1-clear, pulse, sticky, external status and write-through.
 - Supports single-table `regs` workbooks and multi-block workbooks (`readme` with BLOCK/OFFSET/RANGE + one sheet per block); one run generates all artifacts for every block and rejects overlapping block address ranges.
+- Supports homogeneous register arrays: optional Excel columns `Count`/`Stride` plus `{n}` in `RegsName` expand in the front end into plain `NAME0..NAME{N-1}` registers, so RTL/C/RAL/SystemRDL/IP-XACT and every other backend work unchanged.
 - Every generated file starts with the project version, repository URL, copyright and SPDX license identifier.
-- Ships 120 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
+- Ships 140 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
 
 It does not do RTL synthesis, place and route, static timing or CPU simulation. Use it alongside Verilator, Icarus Verilog, cocotb, Yosys or Renode for those stages.
 
@@ -43,6 +44,8 @@ Use a single worksheet named regs with one field per row. Rows for the same Regs
 | RegsName | Yes | Register name; rows for one register stay contiguous |
 | BaseAddr | Yes | Register block base address, hex string |
 | OffsetAddr | Yes | Register offset, hex string |
+| Count | No | Register array length N, default 1 (positive integer) |
+| Stride | No | Array element byte stride, default 4 (>= 4 and a multiple of 4) |
 | Fname | Yes | Field name |
 | Fstart | Yes | Field MSB |
 | Fend | Yes | Field LSB |
@@ -72,6 +75,23 @@ python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   
 
 - Multi-block outputs go to `out/<workbook_stem>/<block_lower>/` (a full artifact set per block; `<block_lower>` is the normalized lowercase BLOCK); `--emit`, `--bus`, `--addr-width` etc. apply to every block, and `--name` is rejected explicitly for multi-block workbooks.
 - `validate` checks each block and prints per-block lines plus a blocks/registers/fields/warnings summary; `dump-ir` writes a JSON array of per-block Module dicts; `check --golden DIR` compares per block at `DIR/<block_lower>/<file>`; `normalize` does not support multi-block workbooks yet and fails explicitly.
+
+### Register arrays (Count / Stride / {n})
+
+Both the single-table `regs` sheet and every multi-block sheet accept optional `Count` and `Stride` columns for homogeneous 1-D register arrays (backward compatible; absent/blank means an ordinary single register):
+
+- `Count` defaults to 1 and must be a positive integer; `Stride` defaults to 4 bytes and must be `>= 4` and a multiple of 4. Non-numeric, non-positive, unaligned or otherwise invalid values fail with `Sheet '<sheet>' row N: ...`.
+- An array `RegsName` contains the `{n}` placeholder (e.g. `CH_CTRL{n}`); expansion replaces it with decimal `0..N-1` preserving case, producing plain registers `NAME0..NAME{N-1}`. All field rows of one array share the same `RegsName`, stay contiguous and MSB to LSB, and every element gets identical fields/reset values/AccessType.
+- `{n}` rules: its first field row must explicitly provide `Count` (missing/blank errors); explicit `Count=1` with `{n}` is valid and expands to `NAME0`; `Count>1` without `{n}` errors. Field rows share `Count`/`Stride`: later rows may leave them blank to inherit the first row, but explicit mismatches fail with `Count mismatch`/`Stride mismatch`.
+- Addressing: element `i` offset = `OffsetAddr + i*Stride`; the array occupies `[OffsetAddr, OffsetAddr + (N-1)*Stride + 4)`. In multi-block workbooks the whole array must fit inside the block `RANGE`; duplicate names and absolute/decode address conflicts use existing `validate_report` diagnostics with expanded element names (e.g. `CH_CTRL1`).
+- `{n}` in `Fregtitle`/`Fregdescription` is replaced per element index; text without `{n}` is reused as-is.
+- This is a front-end expansion: IR and all backends are unchanged, so RTL/C/RAL/SystemRDL/IP-XACT/docx handle the expanded registers normally. `dump-ir` emits the expanded plain `registers` (no array metadata); IR JSON input has no array syntax. Only homogeneous 1-D arrays are supported — no per-element different fields, multi-dimensional/nested arrays or native backend array/RAL-array types.
+- Example `examples/array_demo.xlsx`: `CH_CTRL{n}` (`Count=4`, `Stride=8`, offsets `0x0/0x8/0x10/0x18`, 3 fields) plus `GLOBAL @ 0x40`:
+
+```bash
+python -m regtools validate examples/array_demo.xlsx
+python -m regtools generate examples/array_demo.xlsx --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact
+```
 
 ## AccessType
 
@@ -192,6 +212,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
 python -m regtools generate examples/soc_multiblock.xlsx --out out
+python -m regtools generate examples/array_demo.xlsx --out out
 ```
 
 Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, and --emit systemrdl,ipxact adds .rdl and .xml. Multi-block workbooks go to out/<workbook_stem>/<block_lower>/, e.g. out/soc_multiblock/sys_cfg/.
@@ -239,7 +260,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-All 120 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
+All 140 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
 
 ## Documentation
 

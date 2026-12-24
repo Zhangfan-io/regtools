@@ -15,7 +15,7 @@ python -m regtools init-template -o examples/template_regs.xlsx
 
 `RegsName, BaseAddr, OffsetAddr, Fname, Fstart, Fend, Fwidth, AccessType, Freset`
 
-可选：`Fregtitle, Fregdescription, Ffunction, Fdescription, Open`
+可选：`Fregtitle, Fregdescription, Ffunction, Fdescription, Open, Count, Stride`（`Count`/`Stride` 用于寄存器数组，见下文）
 
 ## AccessType 准则
 
@@ -61,6 +61,38 @@ python -m regtools check examples/soc_multiblock.xlsx --golden <golden_dir>    #
 - `validate` 逐 block 校验，并输出 block 数 / 寄存器数 / 字段数 / 错误警告数汇总；所有 block 的寄存器绝对地址、位域、关键字等仍走 `validate_report`，诊断带 `Sheet '<BLOCK>':` 前缀。
 - `check --golden DIR` 对多 block 按 `DIR/<block_lower>/<filename>` 逐 block 对比（单表仍是 `DIR/<filename>`）。
 - `normalize` 暂不支持多 block 工作簿，会显式报错。
+
+## 寄存器数组（可选，Count / Stride / `{n}`）
+
+单表 `regs` 工作表和每个多 block 的 block 工作表都支持两个可选列，用于**同布局寄存器数组**：
+
+| 列名 | 默认 | 说明 |
+|------|------|------|
+| `Count` | 1 | 数组长度 N（正整数，十进制整数；0x 前缀也可解析） |
+| `Stride` | 4 | 元素间字节步长；必须 `>= 4` 且为 4 的倍数（4 字节对齐） |
+
+- 数组的 `RegsName` 必须含 `{n}` 占位符（如 `CH_CTRL{n}`、`cfg_info{n}`）。展开时把所有 `{n}` 替换为 `0..N-1`（十进制，大小写保持原样，例如 `CH_CTRL0`..`CH_CTRL3`）；展开后的名字是否合法/关键字/重名由现有 `validate_report` 检查。
+- `{n}` 与 `Count` 的规则（明确约定）：
+  - 含 `{n}` 时，**首行必须显式填写 `Count`**；`Count` 列缺失或单元格留空会报错（`Sheet '<sheet>' row N: register ... contains {n} but Count is missing; specify Count explicitly`）。
+  - 含 `{n}` 且显式 `Count=1` 合法，按 N=1 展开为 `NAME0`（如 `CH_CTRL0`）。
+  - 不含 `{n}` 时 `Count` 缺省/留空 = 1；若 `Count > 1` 则报错（`Count=N requires {n} placeholder`）。
+- 同一数组的所有字段行保持 `RegsName` 相同且连续，字段照常按 MSB → LSB 排列；每行展开到全部元素，所以每个元素获得完全相同的字段/复位值/AccessType。
+  - 同一数组的字段行共享 `Count`/`Stride`：首行显式填写后，后续同行字段行可留空继承；若再次显式填写则必须与首行一致，否则报 `Count mismatch` / `Stride mismatch`（带 sheet 与行号）。
+- 地址公式：元素 `i`（0-based）的偏移 = `OffsetAddr + i * Stride`；整个数组占用区间 = `[OffsetAddr, OffsetAddr + (N-1)*Stride + 4)`（4 为 32 位寄存器字节宽）。
+  - 单表工作簿没有 readme `RANGE`，数组越界/与其它寄存器或数组的绝对地址/解码地址冲突由现有 `validate_report` 报错，错误信息使用展开后的元素名（如 `CH_CTRL1`）。
+  - 多 block 工作簿中整个数组区间必须落在所属 block 的 `[0, RANGE)` 内（`OffsetAddr + (N-1)*Stride + 4 <= RANGE`），否则报 `Sheet '<block>' row N: ... array span ... outside block RANGE ...`。
+- `Fregtitle` / `Fregdescription` 如含 `{n}`，按元素索引替换（如 `Channel {n} Control` → `Channel 0 Control`）；不含则原样复用到每个元素（单寄存器若含 `{n}` 则索引为 0）。`Ffunction`/`Fdescription` 不做 `{n}` 替换。
+- Count / Stride 非数字、`Count <= 0`、`Stride < 4` 或非 4 对齐，均报 `Sheet '<sheet>' row N: ...`（单表 sheet 名为 `regs` 或实际 sheet 名；多 block 为 block sheet 名）。
+- 实现方式是**前端展开**：Excel 前端把数组展开成普通 `Register` 列表（无数组元数据），RTL / C 头 / RAL / SystemRDL / IP-XACT / Word 手册全部自动按普通寄存器处理；`dump-ir` 输出的也是展开后的普通 `registers`（不含 `Count`/`Stride`）。IR JSON 输入不要求支持数组语法。
+- 示例：`examples/array_demo.xlsx`（`CH_CTRL{n}`，`Count=4`、`Stride=8`，偏移 `0x0/0x8/0x10/0x18`，含 `MODE`/`IRQ_CLR`/`EN` 三个字段；另有 `GLOBAL @ 0x40`）：
+
+```bash
+python -m regtools validate examples/array_demo.xlsx
+python -m regtools generate examples/array_demo.xlsx --out out --emit rtl,c-header,v-header,ral,systemrdl,ipxact
+# → out/array_demo/ 下包含 CH_CTRL0..CH_CTRL3 与 GLOBAL 的普通寄存器产物
+```
+
+- 限制：只支持**同布局**一维数组（所有元素字段/复位/AccessType 相同）；不支持每元素不同字段、嵌套/多维数组、后端原生数组/RAL 数组类型，也不支持 IR JSON 数组语法。
 
 ## 归一化（显示格式）
 

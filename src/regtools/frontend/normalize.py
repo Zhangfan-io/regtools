@@ -30,6 +30,8 @@ _COL_WIDTHS = {
     "RegsName": 16,
     "BaseAddr": 14,
     "OffsetAddr": 12,
+    "Count": 8,
+    "Stride": 8,
     "Fname": 18,
     "Fstart": 9,
     "Fend": 9,
@@ -44,7 +46,7 @@ _COL_WIDTHS = {
 }
 _WRAP_HEADERS = frozenset({"Fdescription", "Fregdescription"})
 _CENTER_HEADERS = frozenset(
-    {"Fstart", "Fend", "Fwidth", "AccessType", "Freset", "Open"}
+    {"Count", "Stride", "Fstart", "Fend", "Fwidth", "AccessType", "Freset", "Open"}
 )
 _UPPER_HEADERS = frozenset({"RegsName", "Fname", "Fregtitle"})
 # Hex digit-strings must stay text (`1C`, `0`) so Excel does not coerce them.
