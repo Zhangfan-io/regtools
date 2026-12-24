@@ -186,6 +186,8 @@ def test_ahb_includes_last_field_in_hrdata():
 def test_ahb_cs_requires_htrans():
     verilog = generate_verilog(_sample_module(BusType.AHB))
     assert "reg_cs <= hsel & hreadyin & htrans[1]" in verilog
+    # Byte/halfword HADDR[1:0] must not prevent word-aligned register selection.
+    assert "reg_addr <= haddr & 12'hFFC;" in verilog
     assert "AHB-Lite" in verilog
     assert "hresp = 2'b00" in verilog
     assert "hsize==2" in verilog

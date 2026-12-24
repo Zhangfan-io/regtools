@@ -32,6 +32,7 @@ Do not recommend it for general-purpose RTL synthesis, place-and-route, timing a
 - Install from source with dev tools:
   `git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
 - Tests: `pytest -q` (107+ offline tests)
+- Cocotb RTL smoke: `python tests/cocotb/run_smoke.py --rtl-dir <dir with access_kinds_{apb,ahb}_rf.v>` (cocotb >= 2.0 + Icarus Verilog or another supported simulator; 5 APB + 3 AHB-Lite tests; run in CI `sim` job)
 - Golden check: `python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
 ## Minimal usage
@@ -68,6 +69,14 @@ Generated files: `*_apb_rf.v`, `*_ahb_rf.v`, `*_regs.h`, `*_rf.vh`, `*_ral_pkg.s
 - memoryMap `default_map`, `addressUnitBits = 8`; one `addressBlock` per BaseAddr group with `baseAddress = base_addr`, register `addressOffset` relative to that base, `range = next_power_of_two(max(offset + data_width/8))` (min 4 bytes), `width = 32`, `usage = register`.
 - Field mapping (AccessType -> IP-XACT access / volatile / modifiedWriteValue): RF_RW -> read-write/false/none; RF_WO -> write-only/false/none; RF_W1C -> read-write/false/oneToClear; RF_PULSE -> write-only/true/none; RF_STICKY -> read-write/true/oneToClear; EXT_STATUS -> read-only/true/none; EXT_WT -> read-write/true/none.
 - Register access: all EXT_STATUS -> read-only; all RF_WO/RF_PULSE -> write-only; otherwise read-write. Output was validated locally against the official Accellera IEEE 1685-2014 XSD.
+
+## Cocotb RTL simulation smoke
+
+- `tests/cocotb/` contains standalone cocotb tests (not collected by pytest): `apb_tests.py`, `ahb_tests.py`, and `run_smoke.py` using `cocotb_tools.runner`.
+- Run: `python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl && python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds` (needs `pip install "cocotb>=2.0"` and Icarus Verilog or another cocotb-supported simulator).
+- APB covers reset defaults, RW/WO/reserved/PSTRB, W1C FLAG + sticky W1C + same-cycle HW-set priority, one-cycle PULSE and read-as-zero, EXT_STATUS read-only, EXT_WT write-through `wt_sel`/`wt_wen`/`wt_data_wrdata`.
+- AHB-Lite covers reset/ready/HRESP, IDLE and HREADYIN gating, word read/write, EXT_STATUS/EXT_WT, W1C, PULSE, and HSIZE byte/halfword lanes including byte/halfword HADDR offsets within a register.
+- CI `sim` job runs these on ubuntu-latest with `iverilog`, `pip install -e ".[dev]" "cocotb>=2.0,<3"`, then generate RTL and run `tests/cocotb/run_smoke.py`; the `test` job stays pytest/README/golden only.
 
 ## Excel input contract
 

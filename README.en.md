@@ -215,9 +215,11 @@ Attribution and repository URL live in src/regtools/branding.py. Override them w
 ```bash
 pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
+python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
+python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-All 107 tests run offline with no network access. GitHub Actions runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison on every push.
+All 107 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
 
 ## Documentation
 

@@ -619,6 +619,8 @@ def generate_verilog(module: Module) -> str:
     sel_widths.extend(len(s.wen_name) for s in selects if s.wen_port)
     logic_ports = build_logic_ports(module)
     bus_ports = _bus_ports(is_apb)
+    addr_word_mask = ((1 << module.addr_width) - 1) & ~0x3
+    addr_hex_digits = (module.addr_width + 3) // 4
     ctx = {
         "description": module.name,
         "banner_line": BANNER_LINE,
@@ -629,6 +631,11 @@ def generate_verilog(module: Module) -> str:
         "is_apb": is_apb,
         "dw": module.data_width - 1,
         "aw": module.addr_width - 1,
+        # Register addresses are word-aligned; AHB byte/halfword HADDR carries
+        # byte-lane offset in [1:0], so mask those bits when capturing reg_addr.
+        "addr_word_mask_lit": (
+            f"{module.addr_width}'h{addr_word_mask:0{addr_hex_digits}X}"
+        ),
         "clk": clk,
         "rstn": rstn,
         "wdata": wdata,

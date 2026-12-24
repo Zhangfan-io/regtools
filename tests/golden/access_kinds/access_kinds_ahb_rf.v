@@ -76,11 +76,13 @@ module access_kinds_ahb_rf #(
         end
     end
 
+    // Register select uses the word-aligned address: for byte/halfword transfers
+    // HADDR[1:0] selects byte lanes (with HSIZE) rather than the register offset.
     always @(posedge hclk or negedge hrstn) begin
         if (!hrstn)
             reg_addr <= {(AW+1){1'b0}};
         else if (hsel && hreadyin && htrans[1])
-            reg_addr <= haddr;
+            reg_addr <= haddr & 12'hFFC;
     end
 
     wire ctrl_sel;

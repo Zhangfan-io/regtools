@@ -32,6 +32,7 @@
   `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.0.0/chip_regtools-1.0.0-py3-none-any.whl`
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
 - 测试：`pytest -q`（107+ 个离线测试）
+- cocotb RTL 冒烟：`python tests/cocotb/run_smoke.py --rtl-dir <含 access_kinds_{apb,ahb}_rf.v 的目录>`（需要 cocotb >= 2.0 与 Icarus Verilog 等受支持仿真器；5 个 APB + 3 个 AHB-Lite 用例；CI `sim` job 运行）
 - Golden 校验：`python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
 ## 最小用法
@@ -68,6 +69,14 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - memoryMap `default_map`，`addressUnitBits = 8`；每个 BaseAddr 组一个 `addressBlock`，`baseAddress = base_addr`，寄存器 `addressOffset` 相对该 base，`range = next_power_of_two(max(offset + data_width/8))`（最小 4 字节），`width = 32`，`usage = register`。
 - 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：RF_RW → read-write/false/无；RF_WO → write-only/false/无；RF_W1C → read-write/false/oneToClear；RF_PULSE → write-only/true/无；RF_STICKY → read-write/true/oneToClear；EXT_STATUS → read-only/true/无；EXT_WT → read-write/true/无。
 - 寄存器 access：全 EXT_STATUS → read-only；全 RF_WO/RF_PULSE → write-only；其余 → read-write。输出已在本地用官方 Accellera IEEE 1685-2014 XSD 校验通过。
+
+## cocotb RTL 仿真冒烟
+
+- `tests/cocotb/` 是独立 cocotb 测试（不被 pytest 收集）：`apb_tests.py`、`ahb_tests.py` 与 `run_smoke.py`（使用 `cocotb_tools.runner`）。
+- 运行：`python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl && python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds`（需 `pip install "cocotb>=2.0"` 与 Icarus Verilog 等受支持仿真器）。
+- APB 覆盖：复位默认值、RW/WO/保留位/PSTRB、W1C FLAG + sticky W1C + 同周期硬件置位优先、单周期 PULSE 且读回 0、EXT_STATUS 只读、EXT_WT 写透传 `wt_sel`/`wt_wen`/`wt_data_wrdata`。
+- AHB-Lite 覆盖：复位/ready/HRESP、IDLE 与 HREADYIN 门控、整字读写、EXT_STATUS/EXT_WT、W1C、PULSE，以及 HSIZE 字节/半字通道（含寄存器内字节/半字 HADDR 偏移）。
+- CI `sim` job 在 ubuntu-latest 上安装 `iverilog` 与 `pip install -e ".[dev]" "cocotb>=2.0,<3"`，生成 RTL 后运行 `tests/cocotb/run_smoke.py`；`test` job 仍只跑 pytest/README/golden。
 
 ## Excel 输入约定
 

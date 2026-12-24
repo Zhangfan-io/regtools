@@ -215,9 +215,11 @@ Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat
 ```bash
 pytest -q
 python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
+python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
+python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-107 个测试全部离线运行，不访问外网。GitHub Actions 每次 push 会运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比。
+107 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` 并运行 8 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT、AHB HSIZE/byte lane 与 HRESP/ready）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
 
 ## 文档
 
