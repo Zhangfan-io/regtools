@@ -63,7 +63,7 @@ python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   
 python -m regtools check examples/soc_multiblock.xlsx --golden <golden_dir>    # <golden_dir>/<block_lower>/<file>
 ```
 
-- `generate` 的 `--emit`、`--bus`、`--addr-width`、IP-XACT VLNV 选项对所有 block 生效；`--name` 不适用于多 block（block 名来自 readme），会显式报错。
+- `generate` 的 `--emit`、`--bus`、`--addr-width`、IP-XACT schema（`--ipxact-version 2014|2022`）与 VLNV 选项对所有 block 生效；每个 block 生成完整 IP-XACT component；`--name` 不适用于多 block（block 名来自 readme），会显式报错。
 - 任一 block 或 readme 结构校验有错时，`validate` 汇总报错并 exit 1；`generate` / `check` 对该工作簿整体失败，不写出部分 block 产物。
 - `validate` 逐 block 校验，并输出 block 数 / 寄存器数 / 字段数 / 错误警告数汇总；所有 block 的寄存器绝对地址、位域、关键字等仍走 `validate_report`，诊断带 `Sheet '<BLOCK>':` 前缀。
 - `check --golden DIR` 对多 block 按 `DIR/<block_lower>/<filename>` 逐 block 对比（单表仍是 `DIR/<filename>`）。

@@ -1,6 +1,6 @@
 # regtools
 
-芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite / AXI4-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏、UVM 1.2 RAL 寄存器模型（SystemVerilog package）、SystemRDL 2.0 导出（.rdl）、IP-XACT 2014 memoryMap（.xml）和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
+芯片寄存器代码生成器。读取一份 Excel 寄存器表或 IR JSON，生成 APB / AHB-Lite / AXI4-Lite Verilog RTL、CMSIS 风格 C 头文件、Verilog .vh 端口宏、UVM 1.2 RAL 寄存器模型（SystemVerilog package）、SystemRDL 2.0 导出（.rdl）、IP-XACT 1685-2014 / 1685-2022 component（.xml）和 Word 寄存器手册，适用于 MCU、SoC、IP 外设的寄存器设计与交付。
 
 简体中文 | [English](README.en.md)
 
@@ -22,12 +22,12 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 - 生成前校验位域重叠、越界、Verilog 关键字和 hex 地址格式，错误会定位到 Excel 源行。
 - 默认同时生成 APB 与 AHB-Lite 两种寄存器文件（默认输出不变）；可用 `--bus axi4-lite`（别名 `axi4lite`、`axil`）只生成 `<name>_axi4lite_rf.v`（AXI4-Lite）。
 - 默认生成自包含的 UVM 1.2 RAL package：每个寄存器一个 uvm_reg、一个 uvm_reg_block，并固定自带 APB、AHB-Lite 与 AXI4-Lite 三套 adapter，验证环境无需手写寄存器模型。
-- 可选导出 SystemRDL 2.0（--emit systemrdl，生成 `<name>.rdl`）与 IP-XACT 1685-2014 component/memoryMap（--emit ipxact，生成 `<name>.xml`）；两者不加入默认 emit，避免默认输出膨胀。
+- 可选导出 SystemRDL 2.0（--emit systemrdl，生成 `<name>.rdl`）与 IP-XACT 1685-2014/1685-2022 component（--emit ipxact，生成 `<name>.xml`：memoryMaps、model/ports、parameters、fileSets）；两者不加入默认 emit，避免默认输出膨胀。
 - 支持七种 AccessType：普通读写、只写、写 1 清、单周期脉冲、sticky、外部状态与写透传。
 - 支持单表 `regs` 工作簿与多 block 工作簿（`readme` 定义 BLOCK/OFFSET/RANGE + 每 block 一个 sheet）；多 block 一次生成所有 block 的全套产物，并校验 block 地址区间不重叠。
 - 支持同布局寄存器数组：Excel 可选列 `Count`/`Stride` + `RegsName` 中的 `{n}` 占位符，前端展开为 `NAME0..NAME{N-1}` 普通寄存器，RTL/C/RAL/SystemRDL/IP-XACT 等所有后端自动生效。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 151 个离线测试与 golden 快照，以及 14 个 cocotb RTL 冒烟测试（APB / AHB-Lite / AXI4-Lite）；GitHub Actions CI 覆盖校验、生成、快照对比与仿真。
+- 自带 163 个离线测试与 golden 快照，以及 14 个 cocotb RTL 冒烟测试（APB / AHB-Lite / AXI4-Lite）；GitHub Actions CI 覆盖校验、生成、快照对比与仿真。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
@@ -113,14 +113,14 @@ Excel 里只填下面七个名称，不接受别名；R/W、W1C 这类短标签�
 
 ## 输出文件
 
-默认一次生成五类文件（--emit rtl,c-header,v-header,ral）；--emit docx、--emit systemrdl、--emit ipxact 分别额外生成 Word 手册、SystemRDL 2.0 与 IP-XACT 2014（后两者不加入默认 emit）。以 examples/access_kinds.ir.json 为例，输出位于 out/access_kinds/：
+默认一次生成五类文件（--emit rtl,c-header,v-header,ral）；--emit docx、--emit systemrdl、--emit ipxact 分别额外生成 Word 手册、SystemRDL 2.0 与 IP-XACT 2014/2022 component（后两者不加入默认 emit）。以 examples/access_kinds.ir.json 为例，输出位于 out/access_kinds/：
 
 - access_kinds_apb_rf.v、access_kinds_ahb_rf.v：APB 与 AHB-Lite 寄存器文件 RTL（默认）。AXI4-Lite 为可选：`--bus axi4-lite`（别名 `axi4lite`、`axil`）只生成 `<name>_axi4lite_rf.v`。
 - access_kinds_regs.h：C 头文件，包含基址、偏移、绝对地址、位域掩码以及 Get / Set / Clr 辅助函数。
 - access_kinds_rf.vh：Verilog 宏头，提供 declare、input、output、ports、connect、tieoff 等全扇出端口宏。
 - access_kinds_ral_pkg.sv：自包含 UVM 1.2 RAL package。
 - access_kinds.rdl（--emit systemrdl）：SystemRDL 2.0 源文件，顶层 addrmap access_kinds。
-- access_kinds.xml（--emit ipxact）：IP-XACT 1685-2014 component，仅含 memoryMap default_map。
+- access_kinds.xml（--emit ipxact）：IP-XACT 1685-2014 component（默认；`--ipxact-version 2022` 选择 IEEE 1685-2022），包含 `memoryMaps`、`model/ports`、`parameters` 与 `fileSets`。
 - access_kinds_regs.docx（--emit docx）：中文 Word 寄存器手册，包含寄存器一览、位域缩略图和字段明细表。
 
 ### AXI4-Lite 寄存器文件 RTL
@@ -174,13 +174,16 @@ SystemRDL 2.0 导出约定（--emit systemrdl，文件名与顶层 addrmap 名�
   - RF_PULSE、RF_STICKY、EXT_STATUS、EXT_WT 的生成字段上方带 `//` 注释说明近似/外部语义；脉冲与硬件优先行为仍以 RTL 为准。
 - 生成结果可用 systemrdl-compiler / PeakRDL 解析；仓库测试不依赖 systemrdl-compiler，只做结构断言。
 
-IP-XACT 2014 导出约定（--emit ipxact，文件名使用小写模块名 `<name>.xml`）：
+IP-XACT 1685-2014 / 1685-2022 导出约定（--emit ipxact，文件名使用小写模块名 `<name>.xml`）：
 
-- 纯寄存器导出：只生成 `<ipxact:component>` 的 `memoryMaps`，包含一个 `memoryMap` `default_map` 和 `addressUnitBits = 8`；不生成 busInterfaces、ports、model、fileSets 等物理端口或 RTL 文件集。
-- VLNV 默认 vendor=`zhangfan.io`、library=`autointeg`、name=模块名、version=`1.0`，便于与 autointeg 闭环；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-version` 覆盖（generate 与 check 都支持）。
-- 地址约定：`addressBlock` 按 IR 的 BaseAddr 分组，每个 BaseAddr 一个 addressBlock；`baseAddress` 直接写该 `base_addr`，寄存器 `addressOffset` 为相对该 BaseAddr 的偏移（`abs_addr - base_addr`，多 Base 不会冲突）。单 Base 的 addressBlock 名为 `<name>_regs`，多 Base 为 `<name>_regs_<basehex>`。
+- 完整 component：`<ipxact:component>` 包含 `memoryMaps`、`model/ports`、`parameters` 与 `fileSets`；不生成 `busInterfaces`、`channels` 或 `addressSpaces`。默认 schema 为 IEEE 1685-2014；`--ipxact-version 2022` 选择 IEEE 1685-2022，使用 2022 命名空间与 2022 access 结构（`bitWidth`/`volatile`/`resets` 排在 `fieldAccessPolicies` 之前，寄存器 access 放在 `accessPolicies` 中）。其他 `--ipxact-version` 值由 argparse 以退出码 2 拒绝。
+- 端口：`model/ports` 与生成的 RTL 模块端口逐项一致（名称、方向、位宽），按当前有效总线输出；`--bus` 覆盖同时作用于 RTL 与 IP-XACT。支持 APB（`pclk`、`prstn`、`paddr`、`psel`、`penable`、`pwrite`、`pwdata`、`pstrb`、`pready`、`pslverr`、`prdata`）、AHB-Lite（`hclk`、`hrstn`、`hsel`、`haddr`、`hwdata`、`hburst`、`hsize`、`htrans`、`hwrite`、`hreadyin`、`hreadyout`、`hresp`、`hrdata`）与 AXI4-Lite（`aclk`、`aresetn`、`awaddr`、`awvalid`、`awready`、`wdata`、`wstrb`、`wvalid`、`wready`、`bresp`、`bvalid`、`bready`、`araddr`、`arvalid`、`arready`、`rdata`、`rresp`、`rvalid`、`rready`），随后是与 RTL 相同的 logic 端口（RF 存储输出、sticky `*_set` 与状态、EXT_STATUS 输入、EXT_WT `*_sel`/`*_wen`/`*_wrdata`/data）。标量不写 `<vectors>`；向量使用 `<vectors><vector><left>/<right>`（总线位宽引用 `AW`/`DW` 参数）。
+- `parameters`：`DW = data_width - 1`（31）与 `AW = addr_width - 1`（默认 11），十进制字符串，与 RTL 模块参数默认值一致；如有其他 RTL 模块参数也会一并列出。
+- `fileSets`：一个名为 `rtl` 的 fileSet，包含 `<file><name>{name}_{bus}_rf.v</name><fileType>verilogSource</fileType>`（例如 `--bus axi4-lite` 时为 `access_kinds_axi4lite_rf.v`）；只列出对应的 RTL 文件名。
+- VLNV 默认 vendor=`zhangfan.io`、library=`autointeg`、name=模块名、version=`1.0`，便于与 autointeg 闭环；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check 都支持；`--ipxact-version` 用于选择 schema 2014/2022）。
+- 地址约定：`memoryMap` `default_map`，`addressUnitBits = 8`；`addressBlock` 按 IR 的 BaseAddr 分组，每个 BaseAddr 一个 addressBlock；`baseAddress` 直接写该 `base_addr`，寄存器 `addressOffset` 为相对该 BaseAddr 的偏移（`abs_addr - base_addr`，多 Base 不会冲突）。单 Base 的 addressBlock 名为 `<name>_regs`，多 Base 为 `<name>_regs_<basehex>`。
 - `range` 覆盖该组最大 `offset + data_width/8` 并向上取到 2 的幂（最小 4 字节，必为 word 的整数倍），`width = 32`，`usage = register`；寄存器 `size = 32`。
-- 字段在 `<ipxact:field>` 中给出 `name`、`bitOffset`（= IR lsb）、`resets/reset/value`（IR reset 的十六进制值 `0x...`）、`bitWidth`、`volatile`、`access`；写 1 清/粘滞字段额外给 `modifiedWriteValue = oneToClear`。
+- 字段在 `<ipxact:field>` 中给出 `name`、`bitOffset`（= IR lsb）、复位值（`resets/reset/value`，IR reset 的十六进制值 `0x...`）、`bitWidth`、`volatile`、`access`；写 1 清/粘滞字段额外给 `modifiedWriteValue = oneToClear`。2022 中这些访问属性嵌套在 `fieldAccessPolicies/fieldAccessPolicy` 内。
 - 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：
   - RF_RW → read-write / false / 无
   - RF_WO → write-only / false / 无
@@ -189,8 +192,9 @@ IP-XACT 2014 导出约定（--emit ipxact，文件名使用小写模块名 `<nam
   - RF_STICKY → read-write / true / oneToClear（同周期硬件置位优先不在 schema 表达）
   - EXT_STATUS → read-only / true / 无
   - EXT_WT → read-write / true / 无（写透传外部值不在 schema 表达）
-- 寄存器 access：全部字段为 EXT_STATUS → read-only；全部字段为 RF_WO/RF_PULSE → write-only；其余（含 W1C/sticky）→ read-write。
-- 生成结果在开发时用官方 Accellera IEEE 1685-2014 XSD 校验通过；仓库测试只做 XML 结构与字段断言，不依赖网络或 XSD 文件。
+- 寄存器 access：全部字段为 EXT_STATUS → read-only；全部字段为 RF_WO/RF_PULSE → write-only；其余（含 W1C/sticky）→ read-write。2022 中由 `accessPolicies/accessPolicy/access` 承载。
+- 多 block 工作簿为每个 block 生成完整 component；`--ipxact-version 2022` 与 `--bus` 对每个 block 生效。
+- 生成结果在开发时用官方 Accellera IEEE 1685-2014 与 1685-2022 XSD 校验通过（覆盖全部示例、单表/多 block、APB/AHB-Lite/AXI4-Lite、VLNV 覆盖）；仓库测试只做离线 XML 结构与字段断言，不依赖网络或 XSD 文件。默认 `--emit` 仍不包含 `ipxact`。
 
 ![生成的 Verilog 文件头与寄存器 RTL](docs/images/generated-rtl-preview.zh-CN.png)
 
@@ -239,9 +243,9 @@ Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat
 ## 命令行
 
 - validate：解析并校验 Excel（含多 block）或 IR JSON，可用 --format text 或 json 输出；多 block 输出逐 block 摘要与 blocks/registers/fields/warnings 汇总。
-- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package、SystemRDL 2.0（.rdl）、IP-XACT 2014（.xml）和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、systemrdl、ipxact、docx；默认 rtl,c-header,v-header,ral）、--bus（apb、ahb、axi4lite，AXI4-Lite 别名 axi4-lite/axil；默认 RTL 同时输出 APB 与 AHB-Lite）、--addr-width、--name 以及 IP-XACT VLNV 覆盖选项 --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version；多 block 工作簿输出到 out/<workbook_stem>/<block_lower>/，--name 不适用。
+- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package、SystemRDL 2.0（.rdl）、IP-XACT 2014/2022（.xml）和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、systemrdl、ipxact、docx；默认 rtl,c-header,v-header,ral）、--bus（apb、ahb、axi4lite，AXI4-Lite 别名 axi4-lite/axil；默认 RTL 同时输出 APB 与 AHB-Lite）、--addr-width、--name、IP-XACT schema 选项 --ipxact-version 2014|2022（默认 2014；非法值退出码 2）以及 VLNV 覆盖选项 --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-vlnv-version；多 block 工作簿输出到 out/<workbook_stem>/<block_lower>/，--name 不适用。
 - dump-ir：写出规范化后的 IR JSON；多 block 工作簿输出按 block 排列的 Module JSON 数组。
-- check：重新生成并与 --golden 目录逐文件对比，支持与 generate 相同的 --emit 与 IP-XACT VLNV 选项（golden 默认只比对 rtl,c-header,v-header,ral）；多 block 的 golden 布局为 DIR/<block_lower>/<file>。
+- check：重新生成并与 --golden 目录逐文件对比，支持与 generate 相同的 --emit 及 IP-XACT schema/VLNV 选项（golden 默认只比对 rtl,c-header,v-header,ral）；多 block 的 golden 布局为 DIR/<block_lower>/<file>。
 - init-template：写出带列契约的起步 Excel。
 - normalize：统一 Excel 表头、列宽、行高和隔行底色，并强制寄存器名、字段名大写；暂不支持多 block 工作簿（显式报错）。
 
@@ -270,7 +274,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-151 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` / `access_kinds_axi4lite_rf.v` 并运行 14 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT，以及 AXI4-Lite 的 AW/W 到达顺序、WSTRB 字节通道、B/R 反压、字对齐解码与保留地址）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
+163 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` / `access_kinds_axi4lite_rf.v` 并运行 14 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT，以及 AXI4-Lite 的 AW/W 到达顺序、WSTRB 字节通道、B/R 反压、字对齐解码与保留地址）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
 
 ## 文档
 

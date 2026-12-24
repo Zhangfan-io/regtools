@@ -115,7 +115,13 @@ def rtl_modules_for_emit(
     return [replace(module, bus=b) for b in buses]
 
 
-def _bus_ports(bus: BusType) -> list[LogicPort]:
+def build_bus_ports(bus: str | BusType) -> list[LogicPort]:
+    """Bus-side RTL ports for APB / AHB-Lite / AXI4-Lite.
+
+    Shared by the RTL template, the Verilog `.vh` header and the IP-XACT
+    component emitter so all generated artifacts expose identical ports.
+    """
+    bus = BusType.parse(bus)
     if bus is BusType.APB:
         return [
             LogicPort("input", "wire", "", "pclk"),
@@ -178,6 +184,29 @@ def _bus_ports(bus: BusType) -> list[LogicPort]:
         LogicPort("output", "wire", "[1:0]", "hresp"),
         LogicPort("output", "wire", "[31:0]", "hrdata"),
     ]
+
+
+def _bus_ports(bus: BusType) -> list[LogicPort]:
+    """Backward-compatible private alias for :func:`build_bus_ports`."""
+    return build_bus_ports(bus)
+
+
+def build_module_parameters(module: Module) -> list[tuple[str, int]]:
+    """RTL module ``#(...)`` parameters and their default integer values.
+
+    Ordered as in the generated Verilog header (``DW`` then ``AW``); shared
+    with the IP-XACT component emitter.
+    """
+    return [
+        ("DW", module.data_width - 1),
+        ("AW", module.addr_width - 1),
+    ]
+
+
+def build_module_ports(module: Module) -> list[LogicPort]:
+    """All RTL module ports in declaration order: bus ports then logic ports."""
+    bus = BusType.parse(module.bus)
+    return build_bus_ports(bus) + build_logic_ports(module)
 
 
 def _format_port_line(
@@ -720,7 +749,8 @@ def generate_verilog(module: Module) -> str:
         sel_widths.extend(len(s.wr_hit) for s in selects)
         sel_widths.extend(len(s.rd_hit) for s in selects)
     logic_ports = build_logic_ports(module)
-    bus_ports = _bus_ports(bus)
+    bus_ports = build_bus_ports(bus)
+    parameters = dict(build_module_parameters(module))
     addr_word_mask = ((1 << module.addr_width) - 1) & ~0x3
     addr_hex_digits = (module.addr_width + 3) // 4
     ctx = {
@@ -733,8 +763,8 @@ def generate_verilog(module: Module) -> str:
         "is_apb": is_apb,
         "is_ahb": is_ahb,
         "is_axi4lite": is_axi4lite,
-        "dw": module.data_width - 1,
-        "aw": module.addr_width - 1,
+        "dw": parameters["DW"],
+        "aw": parameters["AW"],
         # Register addresses are word-aligned; AHB byte/halfword HADDR carries
         # byte-lane offset in [1:0], and AXI4-Lite byte addresses are masked to
         # the word boundary, so mask those bits when capturing reg_addr (and

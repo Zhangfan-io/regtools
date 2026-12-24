@@ -4,7 +4,7 @@
 > **工程根目录**：`rfgen/`（外层旧 RegMake / SVG / Word COM 已移除，不在本工程范围内）。  
 > **版本语境**：可发布基线（Excel → IR → Verilog + C 头 + Verilog `.vh` + Word `.docx`）。  
 > **UVM RAL 增量**：`--emit` 新增 `ral` 且已加入默认集合，生成自包含 `*_ral_pkg.sv`（UVM 1.2）；地址、access 映射与 adapter 约定见 `README.md` 的「输出文件」一节。  
-> **SystemRDL / IP-XACT 增量**：`--emit` 新增 `systemrdl`（`<name>.rdl`）与 `ipxact`（`<name>.xml`），**不加入默认集合**；地址语义、access 映射、VLNV 与校验方式见 `README.md` 的「输出文件」一节。  
+> **SystemRDL / IP-XACT 增量**：`--emit` 新增 `systemrdl`（`<name>.rdl`）与 `ipxact`（`<name>.xml`），**不加入默认集合**；IP-XACT 现输出完整 1685-2014/1685-2022 component（memoryMaps + model/ports + parameters + fileSets），`--ipxact-version 2014|2022` 选择 schema（默认 2014），VLNV version 选项为 `--ipxact-vlnv-version`；地址语义、access 映射、端口/参数/文件集与校验方式见 `README.md` 的「输出文件」一节。  
 > **cocotb 冒烟增量**：新增 `tests/cocotb/`（APB + AHB-Lite，共 8 个用例）与 CI `sim` job（Icarus Verilog + cocotb）；修正 AHB-Lite 字节/半字访问：`HADDR[1:0]` 用于选择字节通道，寄存器选择改用字对齐地址 `haddr & 12'hFFC`。  
 > **多 block Excel 增量**：支持 `readme`（`BLOCK`/`OFFSET`/`RANGE`）+ 每 block 一个 regs 契约 sheet 的工作簿；示例 `examples/soc_multiblock.xlsx`；输出目录 `out/<workbook_stem>/<block_lower>/`，`dump-ir` 输出数组，`check --golden` 按 `DIR/<block_lower>/` 逐 block 对比；`normalize` 暂不支持多 block。完整格式见 `docs/EXCEL_AUTHORING.md`。  
 > **寄存器数组增量**：单表与 block sheet 支持可选 `Count`/`Stride` + `RegsName` 中 `{n}` 占位符，由 Excel 前端展开为普通 `Register` `NAME0..NAME{N-1}`（偏移 `OffsetAddr + i*Stride`）；IR 与后端不改，所有后端自动生效；示例 `examples/array_demo.xlsx`；仅支持同布局一维数组。详见 `docs/EXCEL_AUTHORING.md`。  

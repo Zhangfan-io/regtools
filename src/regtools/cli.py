@@ -10,9 +10,11 @@ from pathlib import Path
 
 from regtools import __version__
 from regtools.backends.ipxact import (
+    DEFAULT_IPXACT_VERSION,
     DEFAULT_LIBRARY as IPXACT_DEFAULT_LIBRARY,
     DEFAULT_VENDOR as IPXACT_DEFAULT_VENDOR,
     DEFAULT_VERSION as IPXACT_DEFAULT_VERSION,
+    IPXACT_VERSIONS,
     IpxactVlnv,
 )
 from regtools.load import expand_inputs, load_input
@@ -338,7 +340,7 @@ def _ipxact_vlnv(args: argparse.Namespace) -> IpxactVlnv:
         vendor=args.ipxact_vendor,
         library=args.ipxact_library,
         name=args.ipxact_name,
-        version=args.ipxact_version,
+        version=args.ipxact_vlnv_version,
     )
 
 
@@ -359,9 +361,21 @@ def _add_ipxact_options(p: argparse.ArgumentParser) -> None:
         help="IP-XACT VLNV name (default: module name)",
     )
     p.add_argument(
-        "--ipxact-version",
+        "--ipxact-vlnv-version",
         default=IPXACT_DEFAULT_VERSION,
-        help=f"IP-XACT VLNV version (default: {IPXACT_DEFAULT_VERSION})",
+        help=(
+            "IP-XACT VLNV version (default: "
+            f"{IPXACT_DEFAULT_VERSION}; schema version is --ipxact-version)"
+        ),
+    )
+    p.add_argument(
+        "--ipxact-version",
+        choices=IPXACT_VERSIONS,
+        default=DEFAULT_IPXACT_VERSION,
+        help=(
+            "IP-XACT schema version: 2014 or 2022 "
+            f"(default: {DEFAULT_IPXACT_VERSION})"
+        ),
     )
 
 
@@ -372,6 +386,7 @@ def _emit_files(
     *,
     bus_override: BusType | None = None,
     ipxact_vlnv: IpxactVlnv | None = None,
+    ipxact_version: str = DEFAULT_IPXACT_VERSION,
 ) -> list[Path]:
     from regtools.backends.c_header import generate_c_header, header_filename
     from regtools.backends.rtl import (
@@ -412,7 +427,15 @@ def _emit_files(
         from regtools.backends.ipxact import generate_ipxact, ipxact_filename
 
         path = out_dir / ipxact_filename(module)
-        path.write_text(generate_ipxact(module, vlnv=ipxact_vlnv), encoding="utf-8")
+        path.write_text(
+            generate_ipxact(
+                module,
+                vlnv=ipxact_vlnv,
+                version=ipxact_version,
+                bus=bus_override,
+            ),
+            encoding="utf-8",
+        )
         wrote.append(path)
     if "docx" in emit:
         from regtools.backends.docx import docx_filename, generate_docx
@@ -536,6 +559,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                 emit,
                 bus_override=args.bus,
                 ipxact_vlnv=ipxact_vlnv,
+                ipxact_version=args.ipxact_version,
             ):
                 print(f"Wrote {p}")
 
@@ -622,6 +646,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
                     emit,
                     bus_override=args.bus,
                     ipxact_vlnv=ipxact_vlnv,
+                    ipxact_version=args.ipxact_version,
                 )
                 for gen_path in generated:
                     label = (

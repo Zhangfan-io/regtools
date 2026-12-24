@@ -1,6 +1,6 @@
 # regtools
 
-> 芯片寄存器代码生成器：Excel（单表或多 block 工作簿）/ IR JSON → Verilog RTL（APB / AHB-Lite / AXI4-Lite）、C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package、SystemRDL 2.0、IP-XACT 2014 memoryMap 与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
+> 芯片寄存器代码生成器：Excel（单表或多 block 工作簿）/ IR JSON → Verilog RTL（APB / AHB-Lite / AXI4-Lite）、C 头文件、Verilog `.vh` 宏、自包含 UVM 1.2 RAL package、SystemRDL 2.0、IP-XACT 1685-2014/2022 component（memoryMap + model ports + parameters + fileSets）与 Word 寄存器手册，面向 MCU / SoC / IP 设计。
 
 标准引用：regtools（https://github.com/Zhangfan-io/regtools）· Copyright (c) 2026 zhangfan · MIT License。
 
@@ -16,7 +16,7 @@
 - 生成 Verilog `.vh` 全扇出端口宏；
 - 生成自包含的 UVM 1.2 RAL package（`*_ral_pkg.sv`：`uvm_reg` 类、`uvm_reg_block`、APB / AHB-Lite / AXI4-Lite adapter）；
 - 导出 SystemRDL 2.0（`<name>.rdl`），供 systemrdl-compiler / PeakRDL 流程使用；
-- 导出 IP-XACT 1685-2014 component `memoryMaps`（`<name>.xml`），供 SoC 集成 / autointeg 流程使用；
+- 导出 IP-XACT 1685-2014/1685-2022 component（`<name>.xml`：memoryMaps、与 RTL 模块一致的 model ports、DW/AW parameters 与 RTL fileSet），供 SoC 集成 / autointeg 流程使用；
 - 生成中文 Word 寄存器手册（寄存器一览、位域缩略图、字段明细表）；
 - 校验寄存器表：位域重叠、越界、Verilog 关键字、hex 地址格式，并定位到 Excel 源行；
 - 规范化 Excel 寄存器表：统一表头、列宽、行高与相邻寄存器隔行底色。
@@ -33,7 +33,7 @@
 - 安装（Release wheel，一行命令）：
   `pip install https://github.com/Zhangfan-io/regtools/releases/download/v1.1.0/chip_regtools-1.1.0-py3-none-any.whl`
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
-- 测试：`pytest -q`（151 个离线测试）
+- 测试：`pytest -q`（163 个离线测试）
 - cocotb RTL 冒烟：`python tests/cocotb/run_smoke.py --rtl-dir <含 access_kinds_{apb,ahb,axi4lite}_rf.v 的目录>`（需要 cocotb >= 2.0 与 Icarus Verilog 等受支持仿真器；5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite 用例；CI `sim` job 运行）
 - Golden 校验：`python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
@@ -56,7 +56,7 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - 整个 SoC 寄存器工作簿的可选组织方式：`readme` 工作表含 `BLOCK`、`OFFSET`、`RANGE` 三列（hex 文本，`RANGE` 为字节范围，覆盖 `OFFSET ~ OFFSET+RANGE-1`，block 区间不能重叠）；每个 block 一个工作表，sheet 名必须等于 `BLOCK`，沿用标准 regs 列契约。
 - block 表中 `BaseAddr` 可省略/留空（取 readme `OFFSET`），若填写必须等于 `OFFSET`；`OffsetAddr` 相对 block 基址，必须满足 `0 <= OffsetAddr` 且 `OffsetAddr + 4 <= RANGE`。`Module.name` 与输出目录使用规范化后的 BLOCK（非法字符→`_`、数字开头补 `_`、保留大小写；目录小写）。
 - 单表兼容：含 `regs` 工作表的旧工作簿仍走单表路径（即使带大写 `README` 备注表）。结构错误均带 `Sheet '<name>' row N`：BLOCK 重复（不区分大小写）、规范化后重名、缺 block sheet、readme 区间重叠、BaseAddr 不一致、偏移越界、readme 缺列。
-- CLI：`validate` 输出逐 block 行与 `blocks/registers/fields/warnings` 汇总（`--format json` 带 `multi_block: true`）；`generate` 输出到 `out/<workbook_stem>/<block_lower>/...`，`--emit`/`--bus`/`--addr-width`/IP-XACT VLNV 选项对所有 block 生效（多 block 拒绝 `--name`）；`dump-ir` 输出各 block Module 的 JSON 数组；`check --golden DIR` 按 `DIR/<block_lower>/<file>` 对比；`normalize` 显式拒绝多 block 工作簿。
+- CLI：`validate` 输出逐 block 行与 `blocks/registers/fields/warnings` 汇总（`--format json` 带 `multi_block: true`）；`generate` 输出到 `out/<workbook_stem>/<block_lower>/...`，`--emit`/`--bus`/`--addr-width`/IP-XACT schema 与 VLNV 选项对所有 block 生效（多 block 拒绝 `--name`）；`dump-ir` 输出各 block Module 的 JSON 数组；`check --golden DIR` 按 `DIR/<block_lower>/<file>` 对比；`normalize` 显式拒绝多 block 工作簿。
 - 示例：`examples/soc_multiblock.xlsx`（block：`sys_cfg`、`sys_status`、`sys_irq`，含地址空洞，覆盖七种 AccessType）。完整约定见 `docs/EXCEL_AUTHORING.md`。
 
 ## 寄存器数组（Count / Stride / {n}）
@@ -93,11 +93,16 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 
 ## IP-XACT 输出
 
-- 文件名 `<name>.xml`；根元素 `<ipxact:component>`，命名空间 `http://www.accellera.org/XMLSchema/IPXACT/1685-2014`，仅 memoryMaps（无 ports/busInterfaces/model/fileSets）。
-- 默认 VLNV：vendor `zhangfan.io`、library `autointeg`、name = 模块名、version `1.0`；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-version` 覆盖（generate 与 check）。
+- 文件 `<name>.xml`；根元素 `<ipxact:component>`，默认命名空间 `http://www.accellera.org/XMLSchema/IPXACT/1685-2014`，`--ipxact-version 2022` 使用 `http://www.accellera.org/XMLSchema/IPXACT/1685-2022`；默认 2014，非法 `--ipxact-version` 由 argparse 以退出码 2 拒绝。
+- 完整 component：包含 `memoryMaps`、`model/ports`、`parameters` 与 `fileSets`；不生成 `busInterfaces`/`channels`/`addressSpaces`。多 block 工作簿每个 block 都生成完整 component。
+- 端口：`model/ports` 由共享 RTL 端口构造逻辑生成，按当前有效总线（APB / AHB-Lite / AXI4-Lite；`--bus` 同时作用于 RTL 与 IP-XACT）与生成的 RTL 模块端口逐项一致（名称、方向、位宽）。APB：`pclk` `prstn` `paddr[AW:0]` `psel` `penable` `pwrite` `pwdata[DW:0]` `pstrb[3:0]` `pready` `pslverr` `prdata[31:0]`；AHB-Lite：`hclk` `hrstn` `hsel` `haddr[AW:0]` `hwdata[DW:0]` `hburst[2:0]` `hsize[2:0]` `htrans[1:0]` `hwrite` `hreadyin` `hreadyout` `hresp[1:0]` `hrdata[31:0]`；AXI4-Lite：`aclk` `aresetn` `awaddr[AW:0]` `awvalid` `awready` `wdata[DW:0]` `wstrb[3:0]` `wvalid` `wready` `bresp[1:0]` `bvalid` `bready` `araddr[AW:0]` `arvalid` `arready` `rdata[31:0]` `rresp[1:0]` `rvalid` `rready`；随后是与 RTL 相同的 logic 端口（RF 存储输出、sticky `*_set` 与状态、EXT_STATUS 输入、EXT_WT `*_sel`/`*_wen`/`*_wrdata`/data）。标量不写 `<vectors>`；向量使用 `<vectors><vector><left>/<right>`。
+- 参数：`<parameters>` 含 `DW = data_width-1`（31）与 `AW = addr_width-1`（默认 11），十进制字符串，与 RTL 模块参数默认值一致（其他 RTL 参数也会一并输出）。
+- FileSets：一个名为 `rtl` 的 fileSet 引用 `{name}_{bus}_rf.v`，`<fileType>verilogSource</fileType>`（如 `access_kinds_axi4lite_rf.v`）；只列对应 RTL 文件名。
+- 默认 VLNV：vendor `zhangfan.io`、library `autointeg`、name = 模块名、version `1.0`；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check）；`--ipxact-version` 用于选择 schema 2014|2022。
 - memoryMap `default_map`，`addressUnitBits = 8`；每个 BaseAddr 组一个 `addressBlock`，`baseAddress = base_addr`，寄存器 `addressOffset` 相对该 base，`range = next_power_of_two(max(offset + data_width/8))`（最小 4 字节），`width = 32`，`usage = register`。
 - 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：RF_RW → read-write/false/无；RF_WO → write-only/false/无；RF_W1C → read-write/false/oneToClear；RF_PULSE → write-only/true/无；RF_STICKY → read-write/true/oneToClear；EXT_STATUS → read-only/true/无；EXT_WT → read-write/true/无。
-- 寄存器 access：全 EXT_STATUS → read-only；全 RF_WO/RF_PULSE → write-only；其余 → read-write。输出已在本地用官方 Accellera IEEE 1685-2014 XSD 校验通过。
+- 寄存器 access：全 EXT_STATUS → read-only；全 RF_WO/RF_PULSE → write-only；其余 → read-write。2022 中字段/寄存器 access 位于 `fieldAccessPolicies`/`accessPolicies`，并按 2022 顺序（bitWidth/volatile/resets 在访问策略之前）。
+- 2014 与 2022 输出均已在本地用官方 Accellera IEEE 1685-2014/1685-2022 XSD 校验通过；仓库测试离线运行，仅做 XML 结构与字段断言。
 
 ## cocotb RTL 仿真冒烟
 
