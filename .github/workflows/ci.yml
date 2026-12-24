@@ -21,6 +21,8 @@ jobs:
       - name: Examples generate smoke
         run: |
           python -m regtools generate examples/access_kinds.ir.json --out /tmp/regtools-out
+          python -m regtools generate examples/soc_multiblock.xlsx --out /tmp/regtools-out-multi --emit rtl
+          python -m regtools validate examples/soc_multiblock.xlsx
           python -m regtools init-template -o /tmp/template_regs.xlsx
           python -m regtools validate /tmp/template_regs.xlsx --name template
       - name: Golden check

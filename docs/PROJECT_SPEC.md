@@ -5,7 +5,8 @@
 > **版本语境**：可发布基线（Excel → IR → Verilog + C 头 + Verilog `.vh` + Word `.docx`）。  
 > **UVM RAL 增量**：`--emit` 新增 `ral` 且已加入默认集合，生成自包含 `*_ral_pkg.sv`（UVM 1.2）；地址、access 映射与 adapter 约定见 `README.md` 的「输出文件」一节。  
 > **SystemRDL / IP-XACT 增量**：`--emit` 新增 `systemrdl`（`<name>.rdl`）与 `ipxact`（`<name>.xml`），**不加入默认集合**；地址语义、access 映射、VLNV 与校验方式见 `README.md` 的「输出文件」一节。  
-> **cocotb 冒烟增量**：新增 `tests/cocotb/`（APB + AHB-Lite，共 8 个用例）与 CI `sim` job（Icarus Verilog + cocotb）；修正 AHB-Lite 字节/半字访问：`HADDR[1:0]` 用于选择字节通道，寄存器选择改用字对齐地址 `haddr & 12'hFFC`。
+> **cocotb 冒烟增量**：新增 `tests/cocotb/`（APB + AHB-Lite，共 8 个用例）与 CI `sim` job（Icarus Verilog + cocotb）；修正 AHB-Lite 字节/半字访问：`HADDR[1:0]` 用于选择字节通道，寄存器选择改用字对齐地址 `haddr & 12'hFFC`。  
+> **多 block Excel 增量**：支持 `readme`（`BLOCK`/`OFFSET`/`RANGE`）+ 每 block 一个 regs 契约 sheet 的工作簿；示例 `examples/soc_multiblock.xlsx`；输出目录 `out/<workbook_stem>/<block_lower>/`，`dump-ir` 输出数组，`check --golden` 按 `DIR/<block_lower>/` 逐 block 对比；`normalize` 暂不支持多 block。完整格式见 `docs/EXCEL_AUTHORING.md`。
 
 ---
 

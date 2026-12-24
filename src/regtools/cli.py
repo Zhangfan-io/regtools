@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from regtools.backends.ipxact import (
@@ -13,8 +14,8 @@ from regtools.backends.ipxact import (
     DEFAULT_VERSION as IPXACT_DEFAULT_VERSION,
     IpxactVlnv,
 )
-from regtools.load import expand_inputs, load_module
-from regtools.models import BusType
+from regtools.load import expand_inputs, load_input
+from regtools.models import BusType, Module
 from regtools.validate import validate_report
 
 
@@ -65,10 +66,46 @@ def _resolve_inputs(args: argparse.Namespace) -> list[Path]:
         raise SystemExit(1) from exc
 
 
-def _load_one(args: argparse.Namespace, path: Path, *, multi: bool):
+@dataclass
+class _Unit:
+    module: Module
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    block: object | None = None
+
+
+@dataclass
+class _Loaded:
+    path: Path
+    multi_block: bool
+    units: list[_Unit]
+    blocks: list[object]
+    load_errors: list[str]
+    warnings: list[str]
+
+    @property
+    def errors(self) -> list[str]:
+        return [*self.load_errors, *(e for u in self.units for e in u.errors)]
+
+    @property
+    def total_registers(self) -> int:
+        return sum(len(u.module.registers) for u in self.units)
+
+    @property
+    def total_fields(self) -> int:
+        return sum(
+            len(r.fields) for u in self.units for r in u.module.registers
+        )
+
+    @property
+    def block_count(self) -> int:
+        return len(self.blocks) if self.multi_block else 1
+
+
+def _load_units(args: argparse.Namespace, path: Path, *, multi: bool) -> _Loaded:
     name = None if multi else args.name
     try:
-        module = load_module(
+        loaded = load_input(
             path,
             bus=args.bus,
             module_name=name,
@@ -77,8 +114,45 @@ def _load_one(args: argparse.Namespace, path: Path, *, multi: bool):
     except (OSError, ValueError, json.JSONDecodeError, KeyError) as exc:
         print(f"FAIL: cannot load {path}: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    report = validate_report(module)
-    return module, report
+
+    units: list[_Unit] = []
+    warnings = list(loaded.warnings)
+    if loaded.multi_block:
+        for entry in loaded.blocks:
+            if entry.module is None:
+                continue
+            report = validate_report(entry.module)
+            prefix = f"Sheet {entry.name!r}: "
+            unit_errors = [prefix + e for e in report.errors]
+            unit_warnings = [prefix + w for w in report.warnings]
+            units.append(
+                _Unit(
+                    module=entry.module,
+                    errors=unit_errors,
+                    warnings=unit_warnings,
+                    block=entry,
+                )
+            )
+            warnings.extend(unit_warnings)
+    else:
+        for module in loaded.modules:
+            report = validate_report(module)
+            units.append(
+                _Unit(
+                    module=module,
+                    errors=list(report.errors),
+                    warnings=list(report.warnings),
+                )
+            )
+            warnings.extend(report.warnings)
+    return _Loaded(
+        path=path,
+        multi_block=loaded.multi_block,
+        units=units,
+        blocks=list(loaded.blocks),
+        load_errors=list(loaded.errors),
+        warnings=warnings,
+    )
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -92,39 +166,120 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     payloads: list[dict] = []
 
     for path in inputs:
-        module, report = _load_one(args, path, multi=multi)
+        loaded = _load_units(args, path, multi=multi)
+        errors = loaded.errors
         if args.format == "text":
-            _print_warnings(report.warnings)
-            if report.errors:
-                overall_ok = False
-                print(
-                    f"FAIL: {len(report.errors)} error(s) in {path}",
-                    file=sys.stderr,
-                )
-                for err in report.errors:
-                    print(f"  - {err}", file=sys.stderr)
+            _print_warnings(loaded.warnings)
+            if loaded.multi_block:
+                for unit in loaded.units:
+                    nregs = len(unit.module.registers)
+                    nfields = sum(len(r.fields) for r in unit.module.registers)
+                    tag = "FAIL" if unit.errors else "OK"
+                    print(
+                        f"  {tag}: {unit.block.name} ({nregs} registers, "
+                        f"{nfields} fields, errors={len(unit.errors)}, "
+                        f"warnings={len(unit.warnings)})"
+                    )
+                if errors:
+                    overall_ok = False
+                    print(
+                        f"FAIL: {len(errors)} error(s) in {path} "
+                        f"(blocks={loaded.block_count}, "
+                        f"registers={loaded.total_registers}, "
+                        f"fields={loaded.total_fields}, "
+                        f"warnings={len(loaded.warnings)})",
+                        file=sys.stderr,
+                    )
+                    for err in errors:
+                        print(f"  - {err}", file=sys.stderr)
+                else:
+                    bus_value = (
+                        loaded.units[0].module.bus.value
+                        if loaded.units
+                        else BusType.APB.value
+                    )
+                    addr_width = (
+                        loaded.units[0].module.addr_width
+                        if loaded.units
+                        else 12
+                    )
+                    print(
+                        f"OK: {path.stem} ({loaded.block_count} blocks, "
+                        f"{loaded.total_registers} registers, "
+                        f"{loaded.total_fields} fields, bus={bus_value}, "
+                        f"addr_width={addr_width}, "
+                        f"warnings={len(loaded.warnings)}) [{path}]"
+                    )
             else:
-                nregs = len(module.registers)
-                nfields = sum(len(r.fields) for r in module.registers)
-                print(
-                    f"OK: {module.name} ({nregs} registers, {nfields} fields, "
-                    f"bus={module.bus.value}, addr_width={module.addr_width}, "
-                    f"warnings={len(report.warnings)}) [{path}]"
-                )
+                unit = loaded.units[0]
+                if unit.errors:
+                    overall_ok = False
+                    print(
+                        f"FAIL: {len(unit.errors)} error(s) in {path}",
+                        file=sys.stderr,
+                    )
+                    for err in unit.errors:
+                        print(f"  - {err}", file=sys.stderr)
+                else:
+                    nregs = len(unit.module.registers)
+                    nfields = sum(len(r.fields) for r in unit.module.registers)
+                    print(
+                        f"OK: {unit.module.name} ({nregs} registers, "
+                        f"{nfields} fields, bus={unit.module.bus.value}, "
+                        f"addr_width={unit.module.addr_width}, "
+                        f"warnings={len(loaded.warnings)}) [{path}]"
+                    )
         else:
-            if report.errors:
+            if errors:
                 overall_ok = False
-            payloads.append(
-                {
-                    "path": str(path),
-                    "module": module.name,
-                    "bus": module.bus.value,
-                    "addr_width": module.addr_width,
-                    "registers": len(module.registers),
-                    "fields": sum(len(r.fields) for r in module.registers),
-                    **report.to_dict(),
-                }
-            )
+            if loaded.multi_block:
+                payloads.append(
+                    {
+                        "path": str(path),
+                        "workbook": path.stem,
+                        "multi_block": True,
+                        "blocks_count": loaded.block_count,
+                        "registers": loaded.total_registers,
+                        "fields": loaded.total_fields,
+                        "ok": not errors,
+                        "errors": errors,
+                        "warnings": loaded.warnings,
+                        "blocks": [
+                            {
+                                "block": unit.block.name,
+                                "module": unit.module.name,
+                                "base_addr": unit.block.offset,
+                                "range": unit.block.range,
+                                "registers": len(unit.module.registers),
+                                "fields": sum(
+                                    len(r.fields)
+                                    for r in unit.module.registers
+                                ),
+                                "ok": not unit.errors,
+                                "errors": unit.errors,
+                                "warnings": unit.warnings,
+                            }
+                            for unit in loaded.units
+                        ],
+                    }
+                )
+            else:
+                unit = loaded.units[0]
+                payloads.append(
+                    {
+                        "path": str(path),
+                        "module": unit.module.name,
+                        "bus": unit.module.bus.value,
+                        "addr_width": unit.module.addr_width,
+                        "registers": len(unit.module.registers),
+                        "fields": sum(
+                            len(r.fields) for r in unit.module.registers
+                        ),
+                        "ok": not unit.errors,
+                        "errors": unit.errors,
+                        "warnings": unit.warnings,
+                    }
+                )
 
     if args.format == "json":
         doc = {
@@ -144,18 +299,33 @@ def _cmd_dump_ir(args: argparse.Namespace) -> int:
         return 1
 
     path = inputs[0]
-    module, report = _load_one(args, path, multi=False)
-    _print_warnings(report.warnings)
-    if report.errors:
-        print(f"FAIL: {len(report.errors)} error(s) in {path}", file=sys.stderr)
-        for err in report.errors:
+    loaded = _load_units(args, path, multi=False)
+    _print_warnings(loaded.warnings)
+    errors = loaded.errors
+    if errors:
+        print(f"FAIL: {len(errors)} error(s) in {path}", file=sys.stderr)
+        for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    out = Path(args.output) if args.output else Path(f"{module.name}.ir.json")
+    if loaded.multi_block:
+        out = (
+            Path(args.output)
+            if args.output
+            else Path(f"{path.stem}.ir.json")
+        )
+        payload: object = [unit.module.to_dict() for unit in loaded.units]
+    else:
+        module = loaded.units[0].module
+        out = (
+            Path(args.output)
+            if args.output
+            else Path(f"{module.name}.ir.json")
+        )
+        payload = module.to_dict()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
-        json.dumps(module.to_dict(), indent=2, ensure_ascii=False) + "\n",
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     print(f"Wrote {out}")
@@ -307,22 +477,44 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     claimed: dict[str, str] = {}  # "stem/basename" → first input path
 
     for path in inputs:
-        module, report = _load_one(args, path, multi=multi)
-        _print_warnings(report.warnings)
-        if report.errors:
+        loaded = _load_units(args, path, multi=multi)
+        _print_warnings(loaded.warnings)
+        errors = loaded.errors
+        if errors:
             exit_code = 1
-            print(f"FAIL: {len(report.errors)} error(s) in {path}", file=sys.stderr)
-            for err in report.errors:
+            print(f"FAIL: {len(errors)} error(s) in {path}", file=sys.stderr)
+            for err in errors:
                 print(f"  - {err}", file=sys.stderr)
             continue
 
-        sub = _output_subdir(path)
-        module_out = out_root / sub
-        planned = [
-            f"{sub}/{b}"
-            for b in _planned_basenames(module, emit, bus_override=args.bus)
-        ]
-        collide = [b for b in planned if b in claimed]
+        target_modules: list[tuple[_Unit, Path, list[str]]] = []
+        if loaded.multi_block:
+            # out/<workbook_stem>/<block_lower>/... (one directory per block)
+            input_dir = _output_subdir(path)
+            for unit in loaded.units:
+                block_dir = unit.module.name.lower()
+                module_out = out_root / input_dir / block_dir
+                planned = [
+                    f"{input_dir}/{block_dir}/{b}"
+                    for b in _planned_basenames(
+                        unit.module, emit, bus_override=args.bus
+                    )
+                ]
+                target_modules.append((unit, module_out, planned))
+        else:
+            unit = loaded.units[0]
+            sub = _output_subdir(path)
+            module_out = out_root / sub
+            planned = [
+                f"{sub}/{b}"
+                for b in _planned_basenames(
+                    unit.module, emit, bus_override=args.bus
+                )
+            ]
+            target_modules.append((unit, module_out, planned))
+
+        all_planned = [p for _, _, planned in target_modules for p in planned]
+        collide = [b for b in all_planned if b in claimed]
         if collide:
             exit_code = 1
             for b in collide:
@@ -332,18 +524,19 @@ def _cmd_generate(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
             continue
-        for b in planned:
+        for b in all_planned:
             claimed[b] = str(path)
 
-        module_out.mkdir(parents=True, exist_ok=True)
-        for p in _emit_files(
-            module,
-            module_out,
-            emit,
-            bus_override=args.bus,
-            ipxact_vlnv=ipxact_vlnv,
-        ):
-            print(f"Wrote {p}")
+        for unit, module_out, _ in target_modules:
+            module_out.mkdir(parents=True, exist_ok=True)
+            for p in _emit_files(
+                unit.module,
+                module_out,
+                emit,
+                bus_override=args.bus,
+                ipxact_vlnv=ipxact_vlnv,
+            ):
+                print(f"Wrote {p}")
 
     return exit_code
 
@@ -372,20 +565,43 @@ def _cmd_check(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory(prefix="regtools-check-") as tmp:
         tmp_dir = Path(tmp)
         for path in inputs:
-            module, report = _load_one(args, path, multi=multi)
-            _print_warnings(report.warnings)
-            if report.errors:
+            loaded = _load_units(args, path, multi=multi)
+            _print_warnings(loaded.warnings)
+            errors = loaded.errors
+            if errors:
                 exit_code = 1
                 print(
-                    f"FAIL: {len(report.errors)} error(s) in {path}",
+                    f"FAIL: {len(errors)} error(s) in {path}",
                     file=sys.stderr,
                 )
-                for err in report.errors:
+                for err in errors:
                     print(f"  - {err}", file=sys.stderr)
                 continue
 
-            planned = _planned_basenames(module, emit, bus_override=args.bus)
-            collide = [b for b in planned if b in claimed]
+            target_modules: list[tuple[_Unit, Path, str, list[str]]] = []
+            if loaded.multi_block:
+                # Golden layout mirrors out/<input_stem>/<block_lower>/...
+                # as --golden DIR/<block_lower>/<file>.
+                for unit in loaded.units:
+                    block_dir = unit.module.name.lower()
+                    basenames = _planned_basenames(
+                        unit.module, emit, bus_override=args.bus
+                    )
+                    planned = [f"{block_dir}/{b}" for b in basenames]
+                    target_modules.append(
+                        (unit, tmp_dir / block_dir, block_dir, planned)
+                    )
+            else:
+                unit = loaded.units[0]
+                planned = _planned_basenames(
+                    unit.module, emit, bus_override=args.bus
+                )
+                target_modules.append((unit, tmp_dir, "", planned))
+
+            all_planned = [
+                p for _, _, _, planned in target_modules for p in planned
+            ]
+            collide = [b for b in all_planned if b in claimed]
             if collide:
                 exit_code = 1
                 for b in collide:
@@ -394,49 +610,66 @@ def _cmd_check(args: argparse.Namespace) -> int:
                         file=sys.stderr,
                     )
                 continue
-            for b in planned:
+            for b in all_planned:
                 claimed[b] = str(path)
 
-            generated = _emit_files(
-                module,
-                tmp_dir,
-                emit,
-                bus_override=args.bus,
-                ipxact_vlnv=ipxact_vlnv,
-            )
-            for gen_path in generated:
-                gold_path = golden_dir / gen_path.name
-                if not gold_path.is_file():
-                    exit_code = 1
-                    diffs += 1
-                    print(
-                        f"FAIL: missing golden {gold_path} (from {path})",
-                        file=sys.stderr,
+            for unit, out_dir, rel_prefix, _ in target_modules:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                generated = _emit_files(
+                    unit.module,
+                    out_dir,
+                    emit,
+                    bus_override=args.bus,
+                    ipxact_vlnv=ipxact_vlnv,
+                )
+                for gen_path in generated:
+                    label = (
+                        f"{rel_prefix}/{gen_path.name}"
+                        if rel_prefix
+                        else gen_path.name
                     )
-                    continue
-                # Binary artifacts (Word): existence + non-empty only.
-                if gen_path.suffix.lower() == ".docx":
-                    if gen_path.stat().st_size == 0 or gold_path.stat().st_size == 0:
+                    gold_path = (
+                        golden_dir / rel_prefix / gen_path.name
+                        if rel_prefix
+                        else golden_dir / gen_path.name
+                    )
+                    if not gold_path.is_file():
                         exit_code = 1
                         diffs += 1
                         print(
-                            f"FAIL: {gen_path.name} empty vs golden {gold_path}",
+                            f"FAIL: missing golden {gold_path} (from {path})",
+                            file=sys.stderr,
+                        )
+                        continue
+                    # Binary artifacts (Word): existence + non-empty only.
+                    if gen_path.suffix.lower() == ".docx":
+                        if (
+                            gen_path.stat().st_size == 0
+                            or gold_path.stat().st_size == 0
+                        ):
+                            exit_code = 1
+                            diffs += 1
+                            print(
+                                f"FAIL: {label} empty vs golden {gold_path}",
+                                file=sys.stderr,
+                            )
+                        else:
+                            print(
+                                f"OK: {label} present "
+                                "(binary, not text-diffed)"
+                            )
+                        continue
+                    got = gen_path.read_text(encoding="utf-8")
+                    exp = gold_path.read_text(encoding="utf-8")
+                    if got != exp:
+                        exit_code = 1
+                        diffs += 1
+                        print(
+                            f"FAIL: {label} differs from {gold_path}",
                             file=sys.stderr,
                         )
                     else:
-                        print(f"OK: {gen_path.name} present (binary, not text-diffed)")
-                    continue
-                got = gen_path.read_text(encoding="utf-8")
-                exp = gold_path.read_text(encoding="utf-8")
-                if got != exp:
-                    exit_code = 1
-                    diffs += 1
-                    print(
-                        f"FAIL: {gen_path.name} differs from {gold_path}",
-                        file=sys.stderr,
-                    )
-                else:
-                    print(f"OK: {gen_path.name} matches golden")
+                        print(f"OK: {label} matches golden")
 
     if exit_code == 0:
         print(f"OK: check passed ({len(inputs)} input(s))")

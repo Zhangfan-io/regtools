@@ -22,8 +22,9 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 - 默认生成自包含的 UVM 1.2 RAL package：每个寄存器一个 uvm_reg、一个 uvm_reg_block，并自带 APB 与 AHB-Lite adapter，验证环境无需手写寄存器模型。
 - 可选导出 SystemRDL 2.0（--emit systemrdl，生成 `<name>.rdl`）与 IP-XACT 1685-2014 component/memoryMap（--emit ipxact，生成 `<name>.xml`）；两者不加入默认 emit，避免默认输出膨胀。
 - 支持七种 AccessType：普通读写、只写、写 1 清、单周期脉冲、sticky、外部状态与写透传。
+- 支持单表 `regs` 工作簿与多 block 工作簿（`readme` 定义 BLOCK/OFFSET/RANGE + 每 block 一个 sheet）；多 block 一次生成所有 block 的全套产物，并校验 block 地址区间不重叠。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 107 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
+- 自带 120 个离线测试与 golden 快照，GitHub Actions CI 覆盖校验、生成与快照对比。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
@@ -53,6 +54,24 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 | Ffunction | 否 | 字段短功能，用于 Word 功能列和 C 注释 |
 | Fdescription | 否 | 字段详述，可在 Excel 中用 Alt+Enter 换行 |
 | Open | 否 | 有该列时只生成 Open=1 的行 |
+
+### 多 block 工作簿
+
+单个工作簿还可包含多个寄存器 block（单表格式 100% 兼容；同时有 `regs` 和 `readme` 时按单表处理）：
+
+- `readme` 工作表：必填列 `BLOCK`、`OFFSET`、`RANGE`（hex 文本；`RANGE` 为字节范围，覆盖 `OFFSET ~ OFFSET+RANGE-1`）；block 地址区间不能重叠。
+- 每个 block 一个工作表，sheet 名 = `BLOCK`，沿用上面的 regs 列契约；`BaseAddr` 可省略（取 readme `OFFSET`），若填写必须等于 `OFFSET`；`OffsetAddr` 是相对 block 基址的偏移，必须在 `[0, RANGE)` 内且 32 位寄存器完整落在 block 内；`BLOCK` 重复、缺 sheet、基址不一致、越界、区间重叠等错误带 `Sheet '<name>' row N`。
+- 示例 `examples/soc_multiblock.xlsx`（`sys_cfg` / `sys_status` / `sys_irq`，含地址空洞，覆盖七种 AccessType）：
+
+```bash
+python -m regtools validate examples/soc_multiblock.xlsx
+python -m regtools generate examples/soc_multiblock.xlsx --out out
+# → out/soc_multiblock/sys_cfg/...  out/soc_multiblock/sys_status/...  out/soc_multiblock/sys_irq/...
+python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   # JSON 数组
+```
+
+- 多 block 输出目录为 `out/<workbook_stem>/<block_lower>/`（每个 block 独立全套产物；`<block_lower>` 为规范化的 `BLOCK` 小写）；`--emit`、`--bus`、`--addr-width` 等对所有 block 生效，`--name` 不适用于多 block（会显式报错）。
+- `validate` 逐 block 校验并输出 block 数 / 寄存器数 / 字段数 / 错误警告数汇总；`dump-ir` 输出各 block 的 Module 数组；`check --golden DIR` 按 `DIR/<block_lower>/<file>` 逐 block 对比；`normalize` 暂不支持多 block 工作簿（显式报错）。
 
 ## AccessType
 
@@ -172,9 +191,10 @@ python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
+python -m regtools generate examples/soc_multiblock.xlsx --out out
 ```
 
-生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 生成手册，加 --emit systemrdl,ipxact 生成 .rdl 与 .xml。
+生成结果位于 out/<输入文件名>/，例如 out/access_kinds/ 下默认会有两个 .v、一个 .h、一个 .vh 和一个 _ral_pkg.sv；加 --emit docx 生成手册，加 --emit systemrdl,ipxact 生成 .rdl 与 .xml。多 block 工作簿位于 out/<workbook_stem>/<block_lower>/，如 out/soc_multiblock/sys_cfg/。
 
 从 Excel 生成全套：
 
@@ -187,12 +207,12 @@ Windows 用户也可以把 Excel 放进 excel/ 目录，然后双击 run_all.bat
 
 ## 命令行
 
-- validate：解析并校验 Excel 或 IR JSON，可用 --format text 或 json 输出。
-- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package、SystemRDL 2.0（.rdl）、IP-XACT 2014（.xml）和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、systemrdl、ipxact、docx；默认 rtl,c-header,v-header,ral）、--bus、--addr-width、--name 以及 IP-XACT VLNV 覆盖选项 --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version。
-- dump-ir：写出规范化后的 IR JSON。
-- check：重新生成并与 --golden 目录逐文件对比，支持与 generate 相同的 --emit 与 IP-XACT VLNV 选项（golden 默认只比对 rtl,c-header,v-header,ral）。
+- validate：解析并校验 Excel（含多 block）或 IR JSON，可用 --format text 或 json 输出；多 block 输出逐 block 摘要与 blocks/registers/fields/warnings 汇总。
+- generate：生成 RTL、C 头文件、.vh 宏、UVM RAL package、SystemRDL 2.0（.rdl）、IP-XACT 2014（.xml）和 Word 手册，支持 --emit（rtl、c-header、v-header、ral、systemrdl、ipxact、docx；默认 rtl,c-header,v-header,ral）、--bus、--addr-width、--name 以及 IP-XACT VLNV 覆盖选项 --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version；多 block 工作簿输出到 out/<workbook_stem>/<block_lower>/，--name 不适用。
+- dump-ir：写出规范化后的 IR JSON；多 block 工作簿输出按 block 排列的 Module JSON 数组。
+- check：重新生成并与 --golden 目录逐文件对比，支持与 generate 相同的 --emit 与 IP-XACT VLNV 选项（golden 默认只比对 rtl,c-header,v-header,ral）；多 block 的 golden 布局为 DIR/<block_lower>/<file>。
 - init-template：写出带列契约的起步 Excel。
-- normalize：统一 Excel 表头、列宽、行高和隔行底色，并强制寄存器名、字段名大写。
+- normalize：统一 Excel 表头、列宽、行高和隔行底色，并强制寄存器名、字段名大写；暂不支持多 block 工作簿（显式报错）。
 
 ## 署名与许可
 
@@ -219,7 +239,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-107 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` 并运行 8 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT、AHB HSIZE/byte lane 与 HRESP/ready）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
+120 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` 并运行 8 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT、AHB HSIZE/byte lane 与 HRESP/ready）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
 
 ## 文档
 

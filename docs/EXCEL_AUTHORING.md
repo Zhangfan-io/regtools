@@ -36,6 +36,32 @@ Word 手册「读写」列会映射成 `R/W` / `R/W*` / `R` / `W1C` / `W`（见�
 - 一行一个字段；同名 `RegsName` 必须连续；MSB → LSB
 - 有 `Open` 列时仅 `Open=1` 生成；无则全部收录
 
+## 多 block 工作簿（可选，向后兼容单表）
+
+除了单表 `regs` 工作簿，还支持一个 SoC 工作簿包含多个寄存器 block：
+
+- `readme` 工作表：必填列 `BLOCK`、`OFFSET`、`RANGE`，一行一个 block；`OFFSET`/`RANGE` 按 hex 数字串解析（与地址规则相同，建议文本单元格）。`OFFSET ~ OFFSET+RANGE-1`（字节）为 block 地址区间，**block 之间不能重叠**；`RANGE` 必须大于 0。
+- 每个 block 一个工作表，**sheet 名 = `BLOCK`**，沿用现有 `regs` 列契约（`RegsName/OffsetAddr/Fname/Fstart/Fend/Fwidth/AccessType/Freset` + 可选列，`Open` 语义相同）。
+- `BaseAddr` 列在 block 表中**可省略**（也允许单元格留空），省略时取 readme 的 `OFFSET`；如果填了则必须等于 readme 的 `OFFSET`，否则报错并定位到 `Sheet '<BLOCK>' row N`。
+- `OffsetAddr` 仍为相对 block 基址的偏移；每条寄存器（32 位字）必须完整落在 `[0, RANGE)` 内：`0 <= OffsetAddr` 且 `OffsetAddr + 4 <= RANGE`。
+- `BLOCK` 去除首尾空白后作为 sheet 名查找；规范化规则为：非 `[A-Za-z0-9_]` 字符替换为 `_`，数字开头补 `_`，大小写保留；规范化结果作为 `Module.name` 与输出子目录名（小写）。`BLOCK` 重复（不区分大小写）、规范化后重名、缺 sheet、block 地址区间重叠、偏移越界等都会报错，错误消息带 `Sheet '<sheet>' row N`。
+- 工作簿同时含 `regs` 和 `readme` 时仍按旧单表格式处理（`regs` 优先），保证单表 100% 向后兼容。
+- 示例：`examples/soc_multiblock.xlsx`（`sys_cfg` / `sys_status` / `sys_irq`，含地址空洞，覆盖七种 AccessType）。
+
+```bash
+python -m regtools validate examples/soc_multiblock.xlsx
+python -m regtools generate examples/soc_multiblock.xlsx --out out
+# → out/soc_multiblock/sys_cfg/...  out/soc_multiblock/sys_status/...  out/soc_multiblock/sys_irq/...
+python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   # JSON 数组，每 block 一个 Module
+python -m regtools check examples/soc_multiblock.xlsx --golden <golden_dir>    # <golden_dir>/<block_lower>/<file>
+```
+
+- `generate` 的 `--emit`、`--bus`、`--addr-width`、IP-XACT VLNV 选项对所有 block 生效；`--name` 不适用于多 block（block 名来自 readme），会显式报错。
+- 任一 block 或 readme 结构校验有错时，`validate` 汇总报错并 exit 1；`generate` / `check` 对该工作簿整体失败，不写出部分 block 产物。
+- `validate` 逐 block 校验，并输出 block 数 / 寄存器数 / 字段数 / 错误警告数汇总；所有 block 的寄存器绝对地址、位域、关键字等仍走 `validate_report`，诊断带 `Sheet '<BLOCK>':` 前缀。
+- `check --golden DIR` 对多 block 按 `DIR/<block_lower>/<filename>` 逐 block 对比（单表仍是 `DIR/<filename>`）。
+- `normalize` 暂不支持多 block 工作簿，会显式报错。
+
 ## 归一化（显示格式）
 
 AI 改表后内容一般是对的，只是列宽、行高、字体不统一。`normalize` 调显示，并把 `RegsName` / `Fname` / `Fregtitle` **强制大写**：

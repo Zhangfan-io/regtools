@@ -22,8 +22,9 @@ regtools treats the register table as the single source of truth. Excel definiti
 - Generates a self-contained UVM 1.2 RAL package by default: one uvm_reg per register, one uvm_reg_block, plus APB and AHB-Lite adapters, so verification environments do not need a hand-written register model.
 - Optionally exports SystemRDL 2.0 (--emit systemrdl, `<name>.rdl`) and IP-XACT 1685-2014 component/memoryMap (--emit ipxact, `<name>.xml`); neither is in the default emit set, so default output does not grow.
 - Supports seven AccessType values: read/write, write-only, write-1-clear, pulse, sticky, external status and write-through.
+- Supports single-table `regs` workbooks and multi-block workbooks (`readme` with BLOCK/OFFSET/RANGE + one sheet per block); one run generates all artifacts for every block and rejects overlapping block address ranges.
 - Every generated file starts with the project version, repository URL, copyright and SPDX license identifier.
-- Ships 107 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
+- Ships 120 offline tests and golden snapshots; GitHub Actions checks validation, generation and snapshots on every push.
 
 It does not do RTL synthesis, place and route, static timing or CPU simulation. Use it alongside Verilator, Icarus Verilog, cocotb, Yosys or Renode for those stages.
 
@@ -53,6 +54,24 @@ Use a single worksheet named regs with one field per row. Rows for the same Regs
 | Ffunction | No | Short field function for the Word function column and C comments |
 | Fdescription | No | Detailed field description; use Alt+Enter for line breaks |
 | Open | No | When present, only rows with Open=1 are generated |
+
+### Multi-block workbooks
+
+A workbook can also contain multiple register blocks (the single-table format stays 100% compatible; if both `regs` and `readme` exist, `regs` wins):
+
+- `readme` sheet: required columns `BLOCK`, `OFFSET`, `RANGE` (hex text; `RANGE` is a byte range covering `OFFSET ~ OFFSET+RANGE-1`); block address ranges must not overlap.
+- One sheet per block, sheet name = `BLOCK`, using the regs column contract above; `BaseAddr` may be omitted (defaults to readme `OFFSET`) and must equal `OFFSET` if present; `OffsetAddr` is relative to the block base and must stay inside `[0, RANGE)` with the 32-bit register fully fitting in the block; duplicate `BLOCK`, missing sheet, base mismatch, out-of-range and overlap errors carry `Sheet '<name>' row N`.
+- Example `examples/soc_multiblock.xlsx` (`sys_cfg` / `sys_status` / `sys_irq`, with address gaps, covering all seven AccessType values):
+
+```bash
+python -m regtools validate examples/soc_multiblock.xlsx
+python -m regtools generate examples/soc_multiblock.xlsx --out out
+# → out/soc_multiblock/sys_cfg/...  out/soc_multiblock/sys_status/...  out/soc_multiblock/sys_irq/...
+python -m regtools dump-ir examples/soc_multiblock.xlsx -o soc_blocks.ir.json   # JSON array
+```
+
+- Multi-block outputs go to `out/<workbook_stem>/<block_lower>/` (a full artifact set per block; `<block_lower>` is the normalized lowercase BLOCK); `--emit`, `--bus`, `--addr-width` etc. apply to every block, and `--name` is rejected explicitly for multi-block workbooks.
+- `validate` checks each block and prints per-block lines plus a blocks/registers/fields/warnings summary; `dump-ir` writes a JSON array of per-block Module dicts; `check --golden DIR` compares per block at `DIR/<block_lower>/<file>`; `normalize` does not support multi-block workbooks yet and fails explicitly.
 
 ## AccessType
 
@@ -172,9 +191,10 @@ python -m regtools validate examples/access_kinds.ir.json
 python -m regtools generate examples/access_kinds.ir.json --out out
 python -m regtools generate examples/gtzc_seccfgr.ir.json --out out --emit docx
 python -m regtools generate examples/access_kinds.ir.json --out out --emit systemrdl,ipxact
+python -m regtools generate examples/soc_multiblock.xlsx --out out
 ```
 
-Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, and --emit systemrdl,ipxact adds .rdl and .xml.
+Results are written to out/<input-name>/. For example, out/access_kinds/ contains two .v files, one .h file, one .vh file and one _ral_pkg.sv by default; --emit docx adds the handbook, and --emit systemrdl,ipxact adds .rdl and .xml. Multi-block workbooks go to out/<workbook_stem>/<block_lower>/, e.g. out/soc_multiblock/sys_cfg/.
 
 Generate everything from Excel:
 
@@ -187,12 +207,12 @@ On Windows you can also put Excel files into the excel/ folder and double-click 
 
 ## CLI
 
-- validate: parse and validate Excel or IR JSON; --format text or json.
-- generate: emit RTL, C header, .vh macros, UVM RAL package, SystemRDL 2.0 (.rdl), IP-XACT 2014 (.xml) and Word handbook; supports --emit (rtl, c-header, v-header, ral, systemrdl, ipxact, docx; default rtl,c-header,v-header,ral), --bus, --addr-width, --name and IP-XACT VLNV overrides --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version.
-- dump-ir: write the normalized IR JSON.
-- check: regenerate and diff every file against a --golden directory; supports the same --emit and IP-XACT VLNV options as generate (default golden comparison is rtl,c-header,v-header,ral).
+- validate: parse and validate Excel (including multi-block) or IR JSON; --format text or json; multi-block prints per-block lines plus a blocks/registers/fields/warnings summary.
+- generate: emit RTL, C header, .vh macros, UVM RAL package, SystemRDL 2.0 (.rdl), IP-XACT 2014 (.xml) and Word handbook; supports --emit (rtl, c-header, v-header, ral, systemrdl, ipxact, docx; default rtl,c-header,v-header,ral), --bus, --addr-width, --name and IP-XACT VLNV overrides --ipxact-vendor/--ipxact-library/--ipxact-name/--ipxact-version; multi-block workbooks write to out/<workbook_stem>/<block_lower>/ and reject --name.
+- dump-ir: write the normalized IR JSON; for multi-block workbooks write a JSON array of per-block Module dicts.
+- check: regenerate and diff every file against a --golden directory; supports the same --emit and IP-XACT VLNV options as generate (default golden comparison is rtl,c-header,v-header,ral); multi-block golden layout is DIR/<block_lower>/<file>.
 - init-template: write a starter Excel workbook with the column contract.
-- normalize: standardize Excel headers, column widths, row heights and alternating register tint; uppercases register and field names.
+- normalize: standardize Excel headers, column widths, row heights and alternating register tint; uppercases register and field names; multi-block workbooks are not supported yet and fail explicitly.
 
 ## Attribution and license
 
@@ -219,7 +239,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-All 107 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
+All 120 pytest tests run offline with no network access. The GitHub Actions `test` job runs pytest, the README and visual asset check, example generation smoke, init-template validation and the golden comparison; the `sim` job installs Icarus Verilog and cocotb on Ubuntu, generates `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v`, and runs 8 cocotb RTL smoke tests (5 APB + 3 AHB-Lite covering reset defaults, RW/WO/W1C/sticky priority, one-cycle PULSE, EXT_STATUS/EXT_WT, AHB HSIZE/byte lanes and HRESP/ready). `tests/cocotb/` is not collected by pytest, so offline pytest still works without cocotb or a simulator; running cocotb locally needs `pip install "cocotb>=2.0"` and Icarus Verilog (or another supported simulator).
 
 ## Documentation
 

@@ -274,6 +274,11 @@ def normalize_excel(
     src_path = Path(src)
     dest_path = Path(dest) if dest is not None else src_path
     wb = load_workbook(src_path)
+    if "regs" not in wb.sheetnames and "readme" in wb.sheetnames:
+        raise ValueError(
+            "normalize does not support multi-block workbooks "
+            "(readme + block sheets) yet"
+        )
     ws = _regs_sheet(wb)
     report = _style_sheet(ws)
     report.path = str(src_path)
