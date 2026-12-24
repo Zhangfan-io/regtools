@@ -31,6 +31,60 @@ jobs:
         run: |
           python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds
 
+  uvm-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install regtools
+        run: pip install -e .
+      - name: Download real Accellera UVM 1.2 (pinned tarball + SHA256)
+        run: |
+          curl -fsSL --retry 5 --retry-delay 2 --max-time 180 \
+            -o "$RUNNER_TEMP/uvm-1.2.tar.gz" \
+            https://www.accellera.org/images/downloads/standards/uvm/uvm-1.2.tar.gz
+          echo "502a2e605ce552bfd9767803c7e99a053715b00f7a9c4c511c3fbfddfb30157c  $RUNNER_TEMP/uvm-1.2.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/uvm-1.2.tar.gz" -C "$RUNNER_TEMP"
+      - name: Generate access_kinds UVM RAL package
+        run: |
+          python -m regtools generate examples/access_kinds.ir.json \
+            --out "$RUNNER_TEMP/regtools-ral" --emit ral
+          test -f "$RUNNER_TEMP/regtools-ral/access_kinds/access_kinds_ral_pkg.sv"
+      - name: Install Verilator (primary compiler attempt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+          verilator --version
+      - name: Install slang v12.3 (fallback compiler, pinned SHA256)
+        run: |
+          curl -fsSL --retry 5 --retry-delay 2 --max-time 180 \
+            -o "$RUNNER_TEMP/slang-linux-x86_64.tar.gz" \
+            https://github.com/MikePopoloski/slang/releases/download/v12.3/slang-linux-x86_64.tar.gz
+          echo "d16ef7267ef8d540b9dff5462acb7def3b445f3dc0d7f3d011fbf5c6f3cb6404  $RUNNER_TEMP/slang-linux-x86_64.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/slang"
+          tar -xzf "$RUNNER_TEMP/slang-linux-x86_64.tar.gz" -C "$RUNNER_TEMP/slang"
+          SLANG_BIN="$(find "$RUNNER_TEMP/slang" -type f -name slang -perm -u+x | head -n 1)"
+          test -n "$SLANG_BIN"
+          echo "slang binary: $SLANG_BIN"
+          "$SLANG_BIN" --version
+          dirname "$SLANG_BIN" >> "$GITHUB_PATH"
+      - name: UVM 1.2 RAL compile/elaborate smoke (real UVM 1.2, no stubs)
+        run: |
+          bash scripts/uvm_compile_smoke.sh \
+            "$RUNNER_TEMP/uvm-1.2/src" \
+            "$RUNNER_TEMP/regtools-ral/access_kinds/access_kinds_ral_pkg.sv" \
+            tests/uvm/ral_compile_tb.sv \
+            "$RUNNER_TEMP/uvm-compile-work"
+      - name: Upload compiler logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: uvm-compile-logs
+          path: ${{ runner.temp }}/uvm-compile-work
+          if-no-files-found: ignore
+
   sim:
     runs-on: ubuntu-latest
     steps:

@@ -358,7 +358,10 @@ def _add_ipxact_options(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--ipxact-name",
         default=None,
-        help="IP-XACT VLNV name (default: module name)",
+        help=(
+            "IP-XACT VLNV name "
+            "(default: generated RTL module name, <name>_<bus>_rf)"
+        ),
     )
     p.add_argument(
         "--ipxact-vlnv-version",

@@ -15,6 +15,7 @@ from regtools.backends.rtl.emitter import (
     build_module_parameters,
     build_module_ports,
     verilog_filename,
+    verilog_module_name,
 )
 from regtools.branding import BANNER_LINE, DO_NOT_EDIT, LEGAL_LINE
 from regtools.models import AccessType, BusType, Field, Module, Register
@@ -336,8 +337,10 @@ def generate_ipxact(
 ) -> str:
     """Generate ``{name}.xml`` — IP-XACT 1685-2014 or 1685-2022 component.
 
-    VLNV defaults: vendor ``zhangfan.io``, library ``autointeg``, name
-    ``module.name``, version ``1.0``. One memoryMap ``default_map`` is emitted
+    VLNV defaults: vendor ``zhangfan.io``, library ``autointeg``, name equal to
+    the generated RTL module name (``<name>_<bus>_rf``, e.g.
+    ``access_kinds_apb_rf``, or ``access_kinds_axi4lite_rf`` with
+    ``--bus axi4-lite``), version ``1.0``. One memoryMap ``default_map`` is emitted
     with one addressBlock per BaseAddr group; addressBlock baseAddress is the
     IR BaseAddr and register addressOffset is relative to that BaseAddr.
 
@@ -371,7 +374,11 @@ def generate_ipxact(
     io_module = replace(module, bus=effective_bus)
 
     vlnv = vlnv or IpxactVlnv()
-    vlnv_name = vlnv.name if vlnv.name is not None else module.name
+    # Default VLNV name is the generated RTL module name so autointeg can match
+    # the component to its RTL without overrides.
+    vlnv_name = (
+        vlnv.name if vlnv.name is not None else verilog_module_name(io_module)
+    )
 
     ET.register_namespace("ipxact", ns)
     ET.register_namespace("xsi", XSI_NS)

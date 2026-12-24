@@ -340,7 +340,8 @@ def test_access_kinds_ipxact_structure_vlnv_and_fields() -> None:
     ]
     assert _text(root, "vendor") == "zhangfan.io"
     assert _text(root, "library") == "autointeg"
-    assert _text(root, "name") == "access_kinds"
+    # Default VLNV name matches the generated RTL module name (APB by default).
+    assert _text(root, "name") == "access_kinds_apb_rf"
     assert _text(root, "version") == "1.0"
 
     # Full component: memoryMap + model ports + fileSets + parameters; no
@@ -773,6 +774,8 @@ def test_component_ports_match_generated_rtl_for_each_bus(
     assert sorted(p.name for p in folder.glob("*.v")) == [rtl_file]
 
     root = ET.fromstring(xml_path.read_text(encoding="utf-8"))
+    # Default VLNV name equals the generated RTL module name for the bus.
+    assert _text(root, "name") == rtl_file.removesuffix(".v")
     rtl_ports = _rtl_ports(rtl_path.read_text(encoding="utf-8"))
     xml_ports = _xml_ports(root)
     # Exact port list match: order, names, directions and symbolic widths.
@@ -822,6 +825,7 @@ def test_component_default_fileset_and_parameters(tmp_path: Path) -> None:
     rtl_names = {p.name for p in folder.glob("*.v")}
     assert rtl_names == {"access_kinds_apb_rf.v", "access_kinds_ahb_rf.v"}
     root = ET.fromstring((folder / "access_kinds.xml").read_text(encoding="utf-8"))
+    assert _text(root, "name") == "access_kinds_apb_rf"
     assert _xml_ports(root) == _rtl_ports(
         (folder / "access_kinds_apb_rf.v").read_text(encoding="utf-8")
     )
@@ -836,8 +840,14 @@ def test_component_default_fileset_and_parameters(tmp_path: Path) -> None:
 def test_generate_ipxact_bus_override_api_and_parameters() -> None:
     mod = _access_kinds()
     root = ET.fromstring(generate_ipxact(mod, bus="axi4-lite"))
+    assert _text(root, "name") == "access_kinds_axi4lite_rf"
     assert _xml_filesets(root) == [
         (DEFAULT_FILESET_NAME, [("access_kinds_axi4lite_rf.v", "verilogSource")])
+    ]
+    root_ahb = ET.fromstring(generate_ipxact(mod, bus="ahb"))
+    assert _text(root_ahb, "name") == "access_kinds_ahb_rf"
+    assert _xml_filesets(root_ahb) == [
+        (DEFAULT_FILESET_NAME, [("access_kinds_ahb_rf.v", "verilogSource")])
     ]
     names = [name for name, _, _ in _xml_ports(root)]
     assert names[0] == "aclk"
@@ -889,7 +899,7 @@ def test_ipxact_2022_namespace_and_schema_structure() -> None:
     ]
     assert _text_ns(root, "vendor", ns) == "zhangfan.io"
     assert _text_ns(root, "library", ns) == "autointeg"
-    assert _text_ns(root, "name", ns) == "access_kinds"
+    assert _text_ns(root, "name", ns) == "access_kinds_apb_rf"
     assert _text_ns(root, "version", ns) == "1.0"
     assert _xml_parameters(root, "2022") == {"DW": "31", "AW": "11"}
     assert _xml_filesets(root, "2022") == [
@@ -1120,7 +1130,7 @@ def test_multiblock_workbook_each_block_has_full_component(
             "fileSets",
             "parameters",
         ]
-        assert _text_ns(root, "name", ns) == block
+        assert _text_ns(root, "name", ns) == f"{block}_apb_rf"
         assert _xml_parameters(root, version) == {"DW": "31", "AW": "11"}
         assert _xml_filesets(root, version) == [
             (DEFAULT_FILESET_NAME, [(f"{block}_apb_rf.v", "verilogSource")])
