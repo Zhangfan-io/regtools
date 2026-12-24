@@ -4,7 +4,7 @@
 
 简体中文 | [English](README.en.md)
 
-Gitee 镜像（占位）：[gitee.com/zhangfan-io/regtools](https://gitee.com/zhangfan-io/regtools)
+Gitee 镜像（占位）：[gitee.com/asouthpark/regtools](https://gitee.com/asouthpark/regtools)。push main / v* tag 会同步代码与 tag；配置 `GITEE_TOKEN` 后，tag 发布 workflow 还会通过 `scripts/sync_gitee_release.py` 自动把 GitHub Release 资产（wheel + sdist）同步到 Gitee Release（幂等，跳过已存在资产）。
 
 [![CI](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](LICENSE)

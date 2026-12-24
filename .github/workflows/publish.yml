@@ -2,8 +2,10 @@ name: publish
 
 # Tag-driven release flow:
 #   git tag v1.1.0 && git push origin v1.1.0
-# Builds sdist + wheel, verifies the tag matches pyproject's version, and
-# creates or updates the GitHub Release with dist/* artifacts.
+# Builds sdist + wheel, verifies the tag matches pyproject's version, creates or
+# updates the GitHub Release with dist/* artifacts, and (when GITEE_TOKEN is
+# configured) mirrors the same assets to the Gitee release via
+# scripts/sync_gitee_release.py. GITEE_REPO can override the Gitee repo.
 # PyPI publishing is intentionally not automatic; add a trusted-publisher job
 # only after the project has been configured on PyPI.
 on:
@@ -17,6 +19,9 @@ permissions:
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
+    env:
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+      GITEE_REPO: ${{ vars.GITEE_REPO }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,3 +73,20 @@ jobs:
             gh release create "$TAG" "${assets[@]}" \
               --title "regtools $TAG" --generate-notes
           fi
+
+      - name: Sync release assets to Gitee
+        if: env.GITEE_TOKEN != ''
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(dist/*)
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "FAIL: no dist artifacts found" >&2
+            exit 1
+          fi
+          python scripts/sync_gitee_release.py \
+            --repo "${GITEE_REPO:-asouthpark/regtools}" \
+            --tag "${{ github.ref_name }}" \
+            --name "${{ github.ref_name }}" \
+            --token "$GITEE_TOKEN" \
+            "${assets[@]}"

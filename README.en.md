@@ -4,7 +4,7 @@ A chip register code generator. It reads an Excel register table or an IR JSON f
 
 [简体中文](README.md) | English
 
-Gitee mirror (placeholder): [gitee.com/zhangfan-io/regtools](https://gitee.com/zhangfan-io/regtools)
+Gitee mirror (placeholder): [gitee.com/asouthpark/regtools](https://gitee.com/asouthpark/regtools). Pushes to main / v* tags mirror code and tags; when `GITEE_TOKEN` is configured, the tag publish workflow also syncs GitHub Release assets (wheel + sdist) to the Gitee release via `scripts/sync_gitee_release.py` (idempotent, existing assets are skipped).
 
 [![CI](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhangfan-io/regtools/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D9488.svg)](https://github.com/Zhangfan-io/regtools/blob/main/LICENSE)

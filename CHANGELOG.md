@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - cocotb RTL smoke tests for generated APB and AHB-Lite RTL under `tests/cocotb/` (5 APB + 3 AHB-Lite) plus a GitHub Actions `sim` job running Icarus Verilog and cocotb on Ubuntu.
 - Multi-block Excel workbooks: `readme` sheet (`BLOCK`, `OFFSET`, `RANGE`) plus one regs-contract sheet per block, non-overlapping block range checks, per-block `Module` outputs at `out/<workbook_stem>/<block_lower>/`, per-block `validate` summaries, JSON-array `dump-ir`, per-block `check --golden DIR/<block_lower>/<file>`, and the `examples/soc_multiblock.xlsx` sample.
 - Register arrays via Excel front-end expansion: optional `Count` / `Stride` columns and `{n}` in `RegsName` expand to ordinary `NAME0..NAME{N-1}` registers for all backends, with `Fregtitle` / `Fregdescription` `{n}` templating and the `examples/array_demo.xlsx` sample.
+- Automatic Gitee Release asset sync: the tag publish workflow uploads `dist/*` (wheel + sdist) to the Gitee release with `scripts/sync_gitee_release.py` when `GITEE_TOKEN` is configured; uploads are idempotent and existing assets are skipped. Without `GITEE_TOKEN` the step is skipped.
 
 ### Fixed
 

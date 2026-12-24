@@ -5,8 +5,8 @@ name: sync-gitee
 #   GITEE_DEPLOY_KEY: Gitee deploy private key with write access (recommended, SSH)
 #   GITEE_TOKEN:      Gitee personal access token (HTTPS push)
 # Optional repository Variables:
-#   GITEE_REPO: Gitee repository path (default Zhangfan-io/regtools)
-#   GITEE_USER: Gitee username used with GITEE_TOKEN (default Zhangfan-io)
+#   GITEE_REPO: Gitee repository path (default asouthpark/regtools)
+#   GITEE_USER: Gitee username used with GITEE_TOKEN (default asouthpark)
 
 on:
   push:
@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          target_repo="${GITEE_REPO:-Zhangfan-io/regtools}"
+          target_repo="${GITEE_REPO:-asouthpark/regtools}"
           if [ -n "$GITEE_DEPLOY_KEY" ]; then
             key_file="$RUNNER_TEMP/gitee_deploy_key"
             printf '%s\n' "$GITEE_DEPLOY_KEY" > "$key_file"
@@ -64,7 +64,7 @@ jobs:
             export GIT_SSH_COMMAND="ssh -i $key_file -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
             remote="git@gitee.com:${target_repo}.git"
           else
-            remote="https://${GITEE_USER:-Zhangfan-io}:${GITEE_TOKEN}@gitee.com/${target_repo}.git"
+            remote="https://${GITEE_USER:-asouthpark}:${GITEE_TOKEN}@gitee.com/${target_repo}.git"
           fi
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
