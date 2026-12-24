@@ -8,8 +8,6 @@
 //  factory and its generated methods are called, so the real UVM 1.2 type
 //  system, macros and virtual method signatures check all generated code.
 //============================================================================
-`timescale 1ns/1ps
-
 module ral_compile_tb;
     import uvm_pkg::*;
     import access_kinds_ral_pkg::*;

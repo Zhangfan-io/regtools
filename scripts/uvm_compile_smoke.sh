@@ -66,6 +66,7 @@ slang_attempt() {
     echo "== slang attempt: $slang_bin $("$slang_bin" --version 2>&1 | head -n 1)"
     "$slang_bin" \
         -I"$UVM_SRC" -I"$RAL_DIR" -I"$HARNESS_DIR" \
+        --timescale 1ns/1ps \
         --top ral_compile_tb \
         "$UVM_SRC/uvm_pkg.sv" "$RAL_PKG" "$HARNESS" \
         >"$SLANG_LOG" 2>&1
