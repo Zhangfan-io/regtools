@@ -27,7 +27,7 @@ regtools 把寄存器表当作唯一数据源。Excel 里的字段定义先经�
 - 支持单表 `regs` 工作簿与多 block 工作簿（`readme` 定义 BLOCK/OFFSET/RANGE + 每 block 一个 sheet）；多 block 一次生成所有 block 的全套产物，并校验 block 地址区间不重叠。
 - 支持同布局寄存器数组：Excel 可选列 `Count`/`Stride` + `RegsName` 中的 `{n}` 占位符，前端展开为 `NAME0..NAME{N-1}` 普通寄存器，RTL/C/RAL/SystemRDL/IP-XACT 等所有后端自动生效。
 - 生成物自带版本号、仓库地址、版权与 SPDX 许可声明。
-- 自带 163 个离线测试与 golden 快照，以及 14 个 cocotb RTL 冒烟测试（APB / AHB-Lite / AXI4-Lite）；GitHub Actions CI 覆盖校验、生成、快照对比与仿真。
+- 自带 163 个离线测试与 golden 快照，以及 14 个 cocotb RTL 冒烟测试（APB / AHB-Lite / AXI4-Lite）；GitHub Actions CI 覆盖校验、生成、快照对比、真实 UVM 1.2 编译/elaborate 冒烟与 RTL 仿真。
 
 不负责 RTL 综合、布局布线、静态时序分析和 CPU 仿真；这些阶段可以配合 Verilator、Icarus Verilog、cocotb、Yosys 或 Renode 使用。
 
@@ -158,6 +158,8 @@ regmodel.default_map.set_sequencer(sequencer, adapter);
 regmodel.default_map.set_auto_predict(1);
 ```
 
+- UVM 1.2 编译/elaborate 冒烟：`tests/uvm/ral_compile_tb.sv` 是只做编译/elaborate 的最小 harness，导入真实 `uvm_pkg` 与生成的 `access_kinds_ral_pkg`，通过 UVM factory 创建 `access_kinds_reg_block`、全部寄存器类与 APB/AHB-Lite/AXI4-Lite bus item/adapter，并调用 `build()`、`reg2bus()`、`bus2reg()`，让真实 UVM 1.2 类型系统检查生成的所有类、宏与方法签名。CI `uvm-compile` job 下载固定 SHA256 的 Accellera UVM 1.2 官方 tarball，生成 `access_kinds_ral_pkg.sv` 后先用 apt 的 Verilator 尝试（当前 Verilator 5.032 无法解析未修改的 UVM 1.2 源码），失败则回退到固定版本 slang v12.3 完成真实编译/elaborate（0 errors）。该检查只证明生成物能被真实 UVM 1.2 编译与 elaborate，不等于完整 UVM 仿真回归（不运行 UVM phase、sequencer/driver 或 DPI 仿真）。
+
 SystemRDL 2.0 导出约定（--emit systemrdl，文件名与顶层 addrmap 名使用小写模块名 `<name>.rdl` / `addrmap <name>`）：
 
 - 语法：字段用 `field { ... } <FIELD>[msb:lsb];`，位域位置由 `[msb:lsb]` 精确给出（SystemRDL 里字段实例后的 `= value` 是复位值，不是 lsb；本工具把复位写成 `reset = 0x...;`）；寄存器用 `reg { regwidth = 32; ... } <REG> @ 0x<offset>;`。
@@ -180,7 +182,7 @@ IP-XACT 1685-2014 / 1685-2022 导出约定（--emit ipxact，文件名使用小�
 - 端口：`model/ports` 与生成的 RTL 模块端口逐项一致（名称、方向、位宽），按当前有效总线输出；`--bus` 覆盖同时作用于 RTL 与 IP-XACT。支持 APB（`pclk`、`prstn`、`paddr`、`psel`、`penable`、`pwrite`、`pwdata`、`pstrb`、`pready`、`pslverr`、`prdata`）、AHB-Lite（`hclk`、`hrstn`、`hsel`、`haddr`、`hwdata`、`hburst`、`hsize`、`htrans`、`hwrite`、`hreadyin`、`hreadyout`、`hresp`、`hrdata`）与 AXI4-Lite（`aclk`、`aresetn`、`awaddr`、`awvalid`、`awready`、`wdata`、`wstrb`、`wvalid`、`wready`、`bresp`、`bvalid`、`bready`、`araddr`、`arvalid`、`arready`、`rdata`、`rresp`、`rvalid`、`rready`），随后是与 RTL 相同的 logic 端口（RF 存储输出、sticky `*_set` 与状态、EXT_STATUS 输入、EXT_WT `*_sel`/`*_wen`/`*_wrdata`/data）。标量不写 `<vectors>`；向量使用 `<vectors><vector><left>/<right>`（总线位宽引用 `AW`/`DW` 参数）。
 - `parameters`：`DW = data_width - 1`（31）与 `AW = addr_width - 1`（默认 11），十进制字符串，与 RTL 模块参数默认值一致；如有其他 RTL 模块参数也会一并列出。
 - `fileSets`：一个名为 `rtl` 的 fileSet，包含 `<file><name>{name}_{bus}_rf.v</name><fileType>verilogSource</fileType>`（例如 `--bus axi4-lite` 时为 `access_kinds_axi4lite_rf.v`）；只列出对应的 RTL 文件名。
-- VLNV 默认 vendor=`zhangfan.io`、library=`autointeg`、name=模块名、version=`1.0`，便于与 autointeg 闭环；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check 都支持；`--ipxact-version` 用于选择 schema 2014/2022）。
+- VLNV 默认 vendor=`zhangfan.io`、library=`autointeg`、name=生成的 RTL 模块名 `<name>_<bus>_rf`、version=`1.0`，便于 autointeg 按 component name 匹配 RTL：未显式 `--bus` 时按当前 `module.bus`（默认 APB）得到 `access_kinds_apb_rf`，`--bus ahb` 为 `access_kinds_ahb_rf`，`--bus axi4-lite` 为 `access_kinds_axi4lite_rf`；`--ipxact-name` 仍可覆盖该默认名。`memoryMap` 的 addressBlock/register 名不变（仍为 `<name>_regs` / `<name>_regs_<basehex>` 与寄存器名）。可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check 都支持；`--ipxact-version` 用于选择 schema 2014/2022）。
 - 地址约定：`memoryMap` `default_map`，`addressUnitBits = 8`；`addressBlock` 按 IR 的 BaseAddr 分组，每个 BaseAddr 一个 addressBlock；`baseAddress` 直接写该 `base_addr`，寄存器 `addressOffset` 为相对该 BaseAddr 的偏移（`abs_addr - base_addr`，多 Base 不会冲突）。单 Base 的 addressBlock 名为 `<name>_regs`，多 Base 为 `<name>_regs_<basehex>`。
 - `range` 覆盖该组最大 `offset + data_width/8` 并向上取到 2 的幂（最小 4 字节，必为 word 的整数倍），`width = 32`，`usage = register`；寄存器 `size = 32`。
 - 字段在 `<ipxact:field>` 中给出 `name`、`bitOffset`（= IR lsb）、复位值（`resets/reset/value`，IR reset 的十六进制值 `0x...`）、`bitWidth`、`volatile`、`access`；写 1 清/粘滞字段额外给 `modifiedWriteValue = oneToClear`。2022 中这些访问属性嵌套在 `fieldAccessPolicies/fieldAccessPolicy` 内。
@@ -274,7 +276,7 @@ python -m regtools generate examples/access_kinds.ir.json --out out --emit rtl
 python tests/cocotb/run_smoke.py --rtl-dir out/access_kinds
 ```
 
-163 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` / `access_kinds_axi4lite_rf.v` 并运行 14 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT，以及 AXI4-Lite 的 AW/W 到达顺序、WSTRB 字节通道、B/R 反压、字对齐解码与保留地址）。`tests/cocotb/` 不参与 pytest 收集，缺少 cocotb 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
+163 个 pytest 测试全部离线运行，不访问外网。GitHub Actions 的 `test` job 运行 pytest、README 与视觉素材检查、示例生成冒烟、init-template 校验和 golden 对比；`sim` job 在 Ubuntu 上安装 Icarus Verilog 与 cocotb，生成 `access_kinds_apb_rf.v` / `access_kinds_ahb_rf.v` / `access_kinds_axi4lite_rf.v` 并运行 14 个 cocotb RTL 冒烟测试（5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite，覆盖复位默认值、RW/WO/W1C/sticky 优先级、PULSE 单周期、EXT_STATUS/EXT_WT，以及 AXI4-Lite 的 AW/W 到达顺序、WSTRB 字节通道、B/R 反压、字对齐解码与保留地址）。`uvm-compile` job（阻断式必需检查，未使用 `continue-on-error`）在 Ubuntu 上下载官方 Accellera UVM 1.2 tarball（SHA256 `502a2e605ce552bfd9767803c7e99a053715b00f7a9c4c511c3fbfddfb30157c`），生成 `access_kinds_ral_pkg.sv`，用 `scripts/uvm_compile_smoke.sh` 先尝试 Verilator（apt 5.032 对未修改 UVM 1.2 报预处理器/解析错误），再回退到 slang v12.3（SHA256 固定）编译/elaborate `uvm_pkg.sv` + 生成的 RAL package + `tests/uvm/ral_compile_tb.sv`；slang 输出 `Build succeeded: 0 errors` 且顶层为 `ral_compile_tb`。该 job 是真实 UVM 1.2 编译/elaborate 冒烟，不运行 UVM 仿真，也不替代完整 UVM 验证回归。`tests/cocotb/` 与 `tests/uvm/` 不参与 pytest 收集，缺少 cocotb、UVM 或仿真器的本地环境仍可离线跑 pytest；本地运行 cocotb 需要 `pip install "cocotb>=2.0"` 和 Icarus Verilog（或其他受支持的仿真器）。
 
 ## 文档
 

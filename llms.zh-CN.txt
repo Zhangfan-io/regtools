@@ -35,6 +35,7 @@
 - 源码安装：`git clone https://github.com/Zhangfan-io/regtools.git && cd regtools && pip install -e ".[dev]"`
 - 测试：`pytest -q`（163 个离线测试）
 - cocotb RTL 冒烟：`python tests/cocotb/run_smoke.py --rtl-dir <含 access_kinds_{apb,ahb,axi4lite}_rf.v 的目录>`（需要 cocotb >= 2.0 与 Icarus Verilog 等受支持仿真器；5 个 APB + 3 个 AHB-Lite + 6 个 AXI4-Lite 用例；CI `sim` job 运行）
+- UVM 1.2 编译/elaborate 冒烟：`tests/uvm/ral_compile_tb.sv` + `scripts/uvm_compile_smoke.sh` 用真实 Accellera UVM 1.2（固定 tarball SHA256 `502a2e605ce552bfd9767803c7e99a053715b00f7a9c4c511c3fbfddfb30157c`）编译生成的 `access_kinds_ral_pkg.sv`；CI `uvm-compile` job 先试 Verilator 5.032（对未修改 UVM 1.2 失败），再回退 slang v12.3 通过（`Build succeeded: 0 errors`，顶层 `ral_compile_tb`）。仅编译/elaboration，不等于 UVM 仿真回归。
 - Golden 校验：`python -m regtools check examples/access_kinds.ir.json --golden tests/golden/access_kinds`
 
 ## 最小用法
@@ -83,6 +84,7 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - 字段映射（AccessType → UVM access / volatile / is_rand）：RF_RW → RW/0/1，RF_WO → WO/0/1，RF_W1C → W1C/0/1，RF_PULSE → WO/1/1，RF_STICKY → W1C/1/1，EXT_STATUS → RO/1/0，EXT_WT → RW/1/1。
 - Map rights：全 EXT_STATUS → RO；全 RF_WO/RF_PULSE → WO；其余 → RW。
 - 固定自带三套 bus item 与 adapter：`<name>_apb_bus_item` / `<name>_apb_adapter`、`<name>_ahb_bus_item` / `<name>_ahb_adapter`、`<name>_axi4lite_bus_item` / `<name>_axi4lite_adapter`（AXI4-Lite item 含 addr/data/write/strb，strb 写固定 4'hF、读固定 4'h0）；均设 `supports_byte_enable = 0`、`provides_responses = 0`，只做整 32 位字访问。
+- 编译/elaborate 冒烟：`tests/uvm/ral_compile_tb.sv` 导入真实 `uvm_pkg` 与生成的 `access_kinds_ral_pkg`，通过 UVM factory 创建 `access_kinds_reg_block`、全部寄存器类与 APB/AHB-Lite/AXI4-Lite item/adapter，并调用 `build()`/`reg2bus()`/`bus2reg()`。CI `uvm-compile` job 下载真实 Accellera UVM 1.2（固定 SHA256），生成 `access_kinds_ral_pkg.sv`，先试 Verilator（apt 5.032 对未修改 UVM 1.2 失败），再回退 slang v12.3（固定 SHA256）通过，输出 `Build succeeded: 0 errors`、顶层 `ral_compile_tb`。仅验证编译/elaboration，不等于完整 UVM 仿真回归。
 
 ## SystemRDL 输出
 
@@ -98,7 +100,7 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - 端口：`model/ports` 由共享 RTL 端口构造逻辑生成，按当前有效总线（APB / AHB-Lite / AXI4-Lite；`--bus` 同时作用于 RTL 与 IP-XACT）与生成的 RTL 模块端口逐项一致（名称、方向、位宽）。APB：`pclk` `prstn` `paddr[AW:0]` `psel` `penable` `pwrite` `pwdata[DW:0]` `pstrb[3:0]` `pready` `pslverr` `prdata[31:0]`；AHB-Lite：`hclk` `hrstn` `hsel` `haddr[AW:0]` `hwdata[DW:0]` `hburst[2:0]` `hsize[2:0]` `htrans[1:0]` `hwrite` `hreadyin` `hreadyout` `hresp[1:0]` `hrdata[31:0]`；AXI4-Lite：`aclk` `aresetn` `awaddr[AW:0]` `awvalid` `awready` `wdata[DW:0]` `wstrb[3:0]` `wvalid` `wready` `bresp[1:0]` `bvalid` `bready` `araddr[AW:0]` `arvalid` `arready` `rdata[31:0]` `rresp[1:0]` `rvalid` `rready`；随后是与 RTL 相同的 logic 端口（RF 存储输出、sticky `*_set` 与状态、EXT_STATUS 输入、EXT_WT `*_sel`/`*_wen`/`*_wrdata`/data）。标量不写 `<vectors>`；向量使用 `<vectors><vector><left>/<right>`。
 - 参数：`<parameters>` 含 `DW = data_width-1`（31）与 `AW = addr_width-1`（默认 11），十进制字符串，与 RTL 模块参数默认值一致（其他 RTL 参数也会一并输出）。
 - FileSets：一个名为 `rtl` 的 fileSet 引用 `{name}_{bus}_rf.v`，`<fileType>verilogSource</fileType>`（如 `access_kinds_axi4lite_rf.v`）；只列对应 RTL 文件名。
-- 默认 VLNV：vendor `zhangfan.io`、library `autointeg`、name = 模块名、version `1.0`；可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check）；`--ipxact-version` 用于选择 schema 2014|2022。
+- 默认 VLNV：vendor `zhangfan.io`、library `autointeg`、name = 生成的 RTL 模块名 `<name>_<bus>_rf`（默认 APB 为 `access_kinds_apb_rf`，`--bus ahb` 为 `access_kinds_ahb_rf`，`--bus axi4-lite` 为 `access_kinds_axi4lite_rf`）、version `1.0`；`--ipxact-name` 仍可覆盖默认名。memoryMap 的 addressBlock/register 名不变（仍为 `<name>_regs` / `<name>_regs_<basehex>` 与寄存器名）。可用 `--ipxact-vendor`、`--ipxact-library`、`--ipxact-name`、`--ipxact-vlnv-version` 覆盖（generate 与 check）；`--ipxact-version` 用于选择 schema 2014|2022。
 - memoryMap `default_map`，`addressUnitBits = 8`；每个 BaseAddr 组一个 `addressBlock`，`baseAddress = base_addr`，寄存器 `addressOffset` 相对该 base，`range = next_power_of_two(max(offset + data_width/8))`（最小 4 字节），`width = 32`，`usage = register`。
 - 字段映射（AccessType → IP-XACT access / volatile / modifiedWriteValue）：RF_RW → read-write/false/无；RF_WO → write-only/false/无；RF_W1C → read-write/false/oneToClear；RF_PULSE → write-only/true/无；RF_STICKY → read-write/true/oneToClear；EXT_STATUS → read-only/true/无；EXT_WT → read-write/true/无。
 - 寄存器 access：全 EXT_STATUS → read-only；全 RF_WO/RF_PULSE → write-only；其余 → read-write。2022 中字段/寄存器 access 位于 `fieldAccessPolicies`/`accessPolicies`，并按 2022 顺序（bitWidth/volatile/resets 在访问策略之前）。
@@ -111,7 +113,7 @@ python -m regtools generate my_regs.xlsx --name my_regs --out out --emit rtl,c-h
 - APB 覆盖：复位默认值、RW/WO/保留位/PSTRB、W1C FLAG + sticky W1C + 同周期硬件置位优先、单周期 PULSE 且读回 0、EXT_STATUS 只读、EXT_WT 写透传 `wt_sel`/`wt_wen`/`wt_data_wrdata`。
 - AHB-Lite 覆盖：复位/ready/HRESP、IDLE 与 HREADYIN 门控、整字读写、EXT_STATUS/EXT_WT、W1C、PULSE，以及 HSIZE 字节/半字通道（含寄存器内字节/半字 HADDR 偏移）。
 - AXI4-Lite 覆盖：复位/空闲 ready 态、整字读写、AW 先于 W / W 先于 AW / 同时到达、WSTRB 各字节通道写、B/R 反压（valid/data 保持、ready 为低）、BVALID 期间不接受新 AW/W、字节地址字对齐解码、保留地址，以及七种 AccessType 行为（含 EXT_WT 读命中/写提交 `*_sel` 与提交周期 `*_wen`/`*_wrdata`）。
-- CI `sim` job 在 ubuntu-latest 上安装 `iverilog` 与 `pip install -e ".[dev]" "cocotb>=2.0,<3"`，生成 APB + AHB-Lite + AXI4-Lite RTL 后运行 `tests/cocotb/run_smoke.py`；`test` job 仍只跑 pytest/README/golden。
+- CI `sim` job 在 ubuntu-latest 上安装 `iverilog` 与 `pip install -e ".[dev]" "cocotb>=2.0,<3"`，生成 APB + AHB-Lite + AXI4-Lite RTL 后运行 `tests/cocotb/run_smoke.py`；`test` job 仍只跑 pytest/README/golden；`uvm-compile` job 运行真实 UVM 1.2 编译/elaborate 冒烟（先试 Verilator，再回退 slang；仅编译/elaboration，不运行 UVM 仿真）。
 
 ## Excel 输入约定
 
